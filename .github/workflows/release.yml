@@ -43,6 +43,18 @@ jobs:
           echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           echo "APP_BUILD_NUMBER=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
 
+      - name: Check public update downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VISIBILITY="$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)"
+          if [[ "$VISIBILITY" != public ]]; then
+            echo "The configured Sparkle feed uses this repository's Releases, which must be publicly accessible." >&2
+            echo "Private or internal repository assets return 404 to the app's unauthenticated update requests." >&2
+            echo "Choose a public release host before publishing; do not embed a GitHub token in the app." >&2
+            exit 1
+          fi
+
       - name: Run tests
         run: |
           swift test
