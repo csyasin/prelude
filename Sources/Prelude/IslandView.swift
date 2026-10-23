@@ -3,12 +3,11 @@ import PreludeCore
 
 private let islandInk = Color.black
 
-/// A shallow screen attachment on notched displays; a continuous floating
-/// capsule on external displays. The corners morph with the shell, not its text.
+/// A shallow attachment to the top screen edge, with or without a hardware
+/// notch. The corners morph with the shell, not its text.
 private struct IslandSilhouette: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
-    var attached: Bool
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(topRadius, bottomRadius) }
@@ -16,9 +15,6 @@ private struct IslandSilhouette: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        if !attached {
-            return RoundedRectangle(cornerRadius: bottomRadius, style: .continuous).path(in: rect)
-        }
         let shoulder = min(topRadius, rect.height / 2)
         let left = rect.minX + shoulder
         let right = rect.maxX - shoulder
@@ -118,12 +114,12 @@ struct IslandView: View {
     }
 
     private var horizontalContentPadding: CGFloat {
-        let base: CGFloat = model.islandMetrics.hasNotch ? 26 : 22
+        let base: CGFloat = 26
         return model.completing || model.configError == nil ? base + 8 : base
     }
 
     private var visibleSidePadding: CGFloat {
-        horizontalContentPadding - (model.islandMetrics.hasNotch ? 14 : 0)
+        horizontalContentPadding - 14
     }
 
     private var navigationBottomPadding: CGFloat {
@@ -139,7 +135,10 @@ struct IslandView: View {
     }
 
     private var contentTopInset: CGFloat {
-        model.islandMetrics.hasNotch ? model.islandMetrics.notchDepth + 8 : 16
+        if model.islandMetrics.hasNotch { return model.islandMetrics.notchDepth + 8 }
+        // Without a camera housing above the content, keep a toast optically
+        // centered and the route header as close as its side margin.
+        return model.completing ? visibleSidePadding : 14
     }
 
     // End inside the hardware cutout, above its bottom corners. The safe-area
@@ -153,8 +152,7 @@ struct IslandView: View {
     private var silhouette: IslandSilhouette {
         IslandSilhouette(
             topRadius: expanded ? 14 : 0,
-            bottomRadius: expanded ? 24 : (model.islandMetrics.hasNotch ? 8 : 6),
-            attached: model.islandMetrics.hasNotch
+            bottomRadius: expanded ? 24 : (model.islandMetrics.hasNotch ? 8 : 6)
         )
     }
 
@@ -220,6 +218,9 @@ struct IslandView: View {
                        height: expanded ? layoutSize.height : closedSize.height, alignment: .top)
                 .clipShape(silhouette)
             }
+            // Without a camera housing to hide in, the closed shell would
+            // pop in and linger as a black tab; fade it with the shell.
+            .opacity(expanded || model.islandMetrics.hasNotch ? 1 : 0)
             .accessibilityElement(children: .contain)
     }
 

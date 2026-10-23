@@ -101,7 +101,9 @@ final class OverlayController {
         // any toast up to half this display, including its shadow margins.
         let width = max(navigationWidth, maximumToastWidth + 32)
         let height = min(520, max(320, screen.frame.height * 0.56))
-        let top = hasNotch ? screen.frame.maxY : screen.visibleFrame.maxY - 8
+        // Attach to the top edge on every display, over the menu bar when
+        // there is no notch, so the island grows out of the screen edge.
+        let top = screen.frame.maxY
         model.islandMetrics = IslandScreenMetrics(
             notchWidth: notchWidth,
             notchDepth: notchDepth,
