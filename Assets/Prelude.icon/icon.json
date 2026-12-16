@@ -1,0 +1,15 @@
+{
+  "fill": { "solid": "srgb:0.941,0.961,1.000,1.000" },
+  "fill-specializations": [
+    { "appearance": "dark", "value": { "solid": "srgb:0.055,0.071,0.141,1.000" } }
+  ],
+  "groups": [
+    {
+      "layers": [
+        { "name": "Swallow", "image-name": "Swallow.png" }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.16 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

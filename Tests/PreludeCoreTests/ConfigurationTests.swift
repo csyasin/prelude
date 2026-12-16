@@ -7,7 +7,7 @@ final class ConfigurationTests: XCTestCase {
         var nav = Navigator()
         XCTAssertEqual(nav.press(" ", config: root), .action(root.bindings[0]))
         XCTAssertEqual(root.bindings[0].action, "printf '<space>'")
-        XCTAssertEqual(root.tree[0].keyDisplay, "␣")
+        XCTAssertEqual(root.tree[0].keyDisplay, "Space")
         XCTAssertEqual(root.tree[0].keyAccessibilityLabel, "空格键")
         let groups = try Configuration.parse("@ <space> - group\n<space> - child : true\n@ <space>\nx - other : true")
         nav.reset()

@@ -17,6 +17,32 @@ enum PreludeRC {
         var context: [Draft] = []
         func failure(_ line: Int, _ message: String) -> ConfigError { ConfigError("第 \(line) 行：\(message)") }
         func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespaces) }
+        // Only a space-separated suffix of the title can describe an icon.
+        // Never interpret brackets or color literals in the shell command.
+        func title(_ node: Draft) throws -> (label: String, icon: String?, color: String?) {
+            let name = node.name
+            guard name.last == "]", let start = name.lastIndex(of: "["),
+                  start == name.startIndex || name[name.index(before: start)].isWhitespace else {
+                return (name, nil, nil)
+            }
+            let label = trim(String(name[..<start]))
+            guard !label.isEmpty else { throw failure(node.line, "图标配置前需要填写名称。") }
+            var parts = name[start...].dropFirst().dropLast().split(whereSeparator: \.isWhitespace)
+            guard !parts.isEmpty else { throw failure(node.line, "方括号内需要填写图标或颜色。") }
+            var color: String?
+            if let last = parts.last, last.first == "#" {
+                let digits = last.dropFirst()
+                guard [3, 6].contains(digits.count), digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
+                    throw failure(node.line, "颜色格式为 #RGB 或 #RRGGBB。")
+                }
+                color = (digits.count == 3 ? digits.map { "\($0)\($0)" }.joined() : String(digits)).uppercased()
+                parts.removeLast()
+            }
+            guard parts.count <= 1, parts.first?.contains("#") != true else {
+                throw failure(node.line, "图标配置格式为 [图标名 #RRGGBB]，图标和颜色可单独填写。")
+            }
+            return (label, parts.first.map(String.init), color)
+        }
         func keyAndRest(_ source: String, line: Int) throws -> (String, String) {
             guard let first = source.first else { throw failure(line, "缺少按键。") }
             let isSpace = source.hasPrefix("<space>")
@@ -79,9 +105,12 @@ enum PreludeRC {
         }
         func freeze(_ node: Draft, prefix: [String]) throws -> KeyNode {
             let path = prefix + [node.key]
-            if let script = node.script { return KeyNode(path: path, label: node.name, binding: Binding(sequence: path, label: node.name, action: script), children: []) }
-            guard !node.children.isEmpty else { throw failure(node.line, "分组“\(node.name)”没有动作。") }
-            return KeyNode(path: path, label: node.name, binding: nil, children: try node.children.map { try freeze($0, prefix: path) })
+            let display = try title(node)
+            let binding = node.script.map { Binding(sequence: path, label: display.label, action: $0) }
+            guard binding != nil || !node.children.isEmpty else { throw failure(node.line, "分组“\(display.label)”没有动作。") }
+            return KeyNode(path: path, label: display.label, binding: binding,
+                           children: try node.children.map { try freeze($0, prefix: path) },
+                           iconName: display.icon, colorHex: display.color)
         }
         guard !root.children.isEmpty else { throw failure(1, "至少需要一个动作。") }
         return try root.children.map { try freeze($0, prefix: []) }

@@ -10,6 +10,8 @@
 	<string>Prelude</string>
 	<key>CFBundleIconFile</key>
 	<string>Prelude</string>
+	<key>CFBundleIconName</key>
+	<string>Prelude</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.yasin.prelude</string>
 	<key>CFBundleLocalizations</key>

@@ -26,7 +26,7 @@ enum InteractionEffect: String, CaseIterable, Identifiable {
     var description: String {
         switch self {
         case .island: "从屏幕顶部展开"
-        case .subtitles: "右下角紧凑侧列"
+        case .subtitles: "右下角悬浮面板"
         case .invisible: "无提示，直接输入"
         }
     }
@@ -35,14 +35,28 @@ enum InteractionEffect: String, CaseIterable, Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var interactionEffect = InteractionEffect(rawValue: UserDefaults.standard.string(forKey: InteractionEffect.preferenceKey) ?? "") ?? .island
-    @Published var config: Configuration?
+    private(set) var islandIcons: [String: IslandIcon] = [:]
+    @Published var config: Configuration? {
+        didSet { islandIcons = config.map(IslandIcon.resolve) ?? [:] }
+    }
     @Published var path: [String] = []
-    @Published var message = "输入按键，沿路径前往"
+    var menuOptions: [KeyNode] {
+        guard let config else { return [] }
+        guard !path.isEmpty else { return config.tree }
+        return config.nodesByPath[path]?.children ?? []
+    }
+
+    var routeLabels: [String] {
+        path.indices.map { index in
+            config?.nodesByPath[Array(path.prefix(index + 1))]?.label ?? path[index]
+        }
+    }
+
     @Published var configError: String?
     @Published var hotkeyError: String?
     @Published var active = false
-    @Published var completing = false
-    @Published var toast: ToastRequest?
+    @Published private(set) var toast: ToastRequest?
+    var completing: Bool { toast != nil }
     @Published private(set) var heldNavigationKeys: Set<UInt16> = []
     @Published var invalidCount = 0
     @Published var islandMetrics = IslandScreenMetrics.fallback
@@ -194,6 +208,7 @@ final class AppModel: ObservableObject {
         guard effect != interactionEffect else { return }
         dismiss()
         overlays.resetPresentation()
+        toast = nil
         interactionEffect = effect
         UserDefaults.standard.set(effect.rawValue, forKey: InteractionEffect.preferenceKey)
         overlays.prepare()
@@ -203,8 +218,7 @@ final class AppModel: ObservableObject {
     func activate() {
         heldNavigationKeys.removeAll()
         navigationSessionID += 1
-        navigator.reset(); path = []; completing = false; toast = nil
-        message = "输入按键，沿路径前往"
+        navigator.reset(); path = []; toast = nil
         active = true
         overlays.show()
     }
@@ -213,14 +227,6 @@ final class AppModel: ObservableObject {
         active = false
         heldNavigationKeys.removeAll()
         overlays.hide()
-        if completing {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(180))
-                guard let self, !self.active else { return }
-                self.completing = false
-                self.toast = nil
-            }
-        }
     }
     private func handle(_ event: NSEvent) {
         let shortcutModifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -237,7 +243,7 @@ final class AppModel: ObservableObject {
                 return
             }
             navigator.back()
-            path = navigator.path; message = "输入按键，沿路径前往"
+            path = navigator.path
             return
         }
         guard !event.isARepeat else { return }
@@ -253,46 +259,41 @@ final class AppModel: ObservableObject {
     }
     func press(_ key: String) {
         guard let config, active, !completing else { return }
-        let result = navigator.press(key, config: config)
-        do {
+        switch navigator.press(key, config: config) {
+        case .invalid:
+            invalidCount += 1
+        case .branch:
             path = navigator.path
-            switch result {
-            case .invalid: invalidCount += 1; message = "此路径没有 “\(key)” · 退格返回上一级"
-            case .branch: message = "继续输入下一级按键"
-            case .action(let binding):
-                message = "\(preview ? "预览" : "执行") · \(binding.label)"
-            }
-        }
-        if case .action(let binding) = result {
-            // The final navigation key is consumed, but subsequent typing belongs
-            // to the underlying app while the one-second confirmation is visible.
-            showToast(ToastRequest(message: binding.label, type: .success), replacingNavigation: true)
+        case .action(let binding):
+            // Keep the parent menu in place until the overlay has closed.
+            dismiss()
             if !preview { runner.run(binding) }
         }
     }
 
-    func showToast(_ request: ToastRequest, replacingNavigation: Bool = false) {
+    func showToast(_ request: ToastRequest) {
         guard interactionEffect != .invisible else {
             pendingToast = nil
-            if replacingNavigation { dismiss() }
             return
         }
         // A notification must not take away an in-progress keyboard route.
-        guard replacingNavigation || !active || completing else {
+        guard !active || completing else {
             pendingToast = request
             return
         }
-        if !replacingNavigation { pendingToast = nil }
+        pendingToast = nil
         heldNavigationKeys.removeAll()
-        completing = true
         toast = request
         active = true
         overlays.showNotification()
         dismissCompletion(after: request.duration)
     }
 
-    func presentPendingToast() {
-        guard !active, let request = pendingToast else { return }
+    func didFinishHiding() {
+        guard !active else { return }
+        // Keep the last frame intact until the shell has fully retracted.
+        toast = nil
+        guard let request = pendingToast else { return }
         pendingToast = nil
         showToast(request)
     }

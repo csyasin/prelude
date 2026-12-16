@@ -27,9 +27,12 @@ public struct KeyNode: Identifiable {
     public let label: String
     public let binding: Binding?
     public let children: [KeyNode]
+    public internal(set) var iconName: String?
+    /// Normalized sRGB digits without the configuration's leading #.
+    public internal(set) var colorHex: String?
     public var id: String { path.joined(separator: "\u{1F}") }
     public var key: String { path.last! }
-    public var keyDisplay: String { key == " " ? "␣" : key.uppercased() }
+    public var keyDisplay: String { key == " " ? "Space" : key.uppercased() }
     public var keyAccessibilityLabel: String { key == " " ? "空格键" : key }
     public var flattened: [KeyNode] { [self] + children.flatMap(\.flattened) }
 }

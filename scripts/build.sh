@@ -55,7 +55,11 @@ if [[ "$APP_ENABLE_UPDATES" == 1 ]]; then
 else
     /usr/libexec/PlistBuddy -c 'Set :PreludeUpdatesEnabled false' "$APP_DIR/Contents/Info.plist"
 fi
-cp "$PROJECT_DIR/Assets/Prelude.icns" "$APP_DIR/Contents/Resources/Prelude.icns"
+# Compile the layered icon and its legacy ICNS together (Xcode 26+).
+xcrun actool "$PROJECT_DIR/Assets/Prelude.icon" \
+    --platform macosx --minimum-deployment-target 14.0 --app-icon Prelude \
+    --output-partial-info-plist "$BIN_DIR/PreludeIcon.plist" \
+    --compile "$APP_DIR/Contents/Resources" --output-format human-readable-text
 cp "$PROJECT_DIR/THIRD_PARTY_NOTICES.md" "$APP_DIR/Contents/Resources/THIRD_PARTY_NOTICES.md"
 SPARKLE_FRAMEWORK="$APP_DIR/Contents/Frameworks/Sparkle.framework"
 rm -rf "$SPARKLE_FRAMEWORK"

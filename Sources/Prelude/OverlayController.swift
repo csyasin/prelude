@@ -100,7 +100,7 @@ final class OverlayController {
         // The hosting window stays fixed throughout presentation; leave room for
         // any toast up to half this display, including its shadow margins.
         let width = max(navigationWidth, maximumToastWidth + 32)
-        let height = min(520, max(320, screen.frame.height * 0.56))
+        let height = min(640, screen.frame.height, max(374, screen.frame.height * 0.64))
         // Attach to the top edge on every display, over the menu bar when
         // there is no notch, so the island grows out of the screen edge.
         let top = screen.frame.maxY
@@ -164,7 +164,7 @@ final class OverlayController {
         guard !model.active, model.presentationID == presentationID else { return }
         lightPanel?.orderOut(nil)
         panel?.orderOut(nil)
-        model.presentPendingToast()
+        model.didFinishHiding()
     }
 }
 
@@ -189,7 +189,6 @@ private final class LightHostingView: NSHostingView<GlobalEdgeLightView> {
 
 private struct GlobalEdgeLightView: View {
     @ObservedObject var model: AppModel
-    @AppStorage(ThemeColor.preferenceKey) private var accentHex = ThemeColor.defaultHex
     @AppStorage(EdgeLightPreference.enabledKey) private var enabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var running = false
@@ -197,7 +196,7 @@ private struct GlobalEdgeLightView: View {
     @State private var stopTask: Task<Void, Never>?
 
     var body: some View {
-        FlowingEdgeLight(active: running, reduceMotion: reduceMotion, accent: accentHex, pressed: !model.heldNavigationKeys.isEmpty)
+        FlowingEdgeLight(active: running, reduceMotion: reduceMotion, pressed: !model.heldNavigationKeys.isEmpty)
             .opacity(visible ? 1 : 0)
             .accessibilityHidden(true)
             .onAppear { synchronize() }

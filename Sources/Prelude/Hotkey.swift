@@ -11,9 +11,22 @@ struct Leader: Equatable {
         self.modifiers = modifiers
     }
 
+    private static let modifierKeys: [(name: String, flag: NSEvent.ModifierFlags, symbol: String)] = [
+        ("control", .control, "⌃"), ("option", .option, "⌥"),
+        ("shift", .shift, "⇧"), ("command", .command, "⌘")
+    ]
+
+    static func modifiers(for flags: NSEvent.ModifierFlags) -> [String] {
+        modifierKeys.filter { flags.contains($0.flag) }.map(\.name)
+    }
+
+    var keyDisplay: String {
+        ["space": "Space", "return": "↩", "tab": "⇥", "backspace": "⌫", "escape": "Esc",
+         "up": "↑", "down": "↓", "left": "←", "right": "→"][key] ?? key.uppercased()
+    }
+
     var display: String {
-        ["control", "option", "shift", "command"].filter(modifiers.contains)
-            .map { ["control": "⌃", "option": "⌥", "shift": "⇧", "command": "⌘"][$0]! }.joined()
+        Self.modifierKeys.filter { modifiers.contains($0.name) }.map(\.symbol).joined()
             + (key == "space" ? " Space" : key.uppercased())
     }
 

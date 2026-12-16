@@ -43,52 +43,12 @@ private struct IslandSilhouette: Shape {
     }
 }
 
-private struct IslandShake: GeometryEffect {
-    var amount: CGFloat = 5
-    var shakes: CGFloat = 3
-    var animatableData: CGFloat
-
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(
-            translationX: amount * sin(animatableData * .pi * 2 * shakes),
-            y: 0
-        ))
-    }
-}
-
-
 struct IslandView: View {
     @ObservedObject var model: AppModel
-    @AppStorage(ThemeColor.preferenceKey) private var accentHex = ThemeColor.defaultHex
-    private var islandAccent: Color { ThemeColor.color(accentHex) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shake: CGFloat = 0
     @State private var expanded = false
     @State private var contentVisible = false
     @State private var layoutSize = CGSize(width: 340, height: 200)
-    @State private var entranceTask: Task<Void, Never>?
-
-    private var options: [KeyNode] {
-        guard let config = model.config else { return [] }
-        guard !model.path.isEmpty else { return config.tree }
-        return config.nodesByPath[model.path]?.children ?? []
-    }
-
-    private var routeLabels: [String] {
-        model.path.indices.map { index in
-            model.config?.nodesByPath[Array(model.path.prefix(index + 1))]?.label ?? model.path[index]
-        }
-    }
-
-    private var columns: [[KeyNode]] {
-        guard options.count > 6 else { return [options] }
-        let split = Int(ceil(Double(options.count) / 2.0))
-        return [Array(options.prefix(split)), Array(options.dropFirst(split))]
-    }
-
-    private var rowCount: Int {
-        columns.map(\.count).max() ?? 0
-    }
 
     private var toastLayout: ToastLayout {
         ToastLayout.measure(message: model.toast?.message ?? "", hasIcon: model.toast?.type != nil,
@@ -97,36 +57,37 @@ struct IslandView: View {
                             horizontalPadding: horizontalContentPadding)
     }
 
-    private var targetWidth: CGFloat {
-        if model.completing { return toastLayout.width }
-        let raw: CGFloat
-        if model.configError != nil { raw = 430 }
-        else { raw = columns.count == 1 ? 340 : 560 }
-        return max(model.islandMetrics.notchWidth, min(raw, model.islandMetrics.maximumWidth))
-    }
-
-    private var targetHeight: CGFloat {
-        if model.completing { return contentTopInset + toastLayout.contentHeight + visibleSidePadding }
-        if model.configError != nil { return contentTopInset + 122 + 8 }
-        // Keep the same header space at root and within a route.
-        let headerHeight: CGFloat = 39
-        return contentTopInset + headerHeight + CGFloat(rowCount) * 37 + navigationBottomPadding
+    private func targetSize(_ menu: IslandMenuLayout) -> CGSize {
+        if model.completing {
+            let toast = toastLayout
+            return CGSize(width: toast.width, height: contentTopInset + toast.contentHeight + visibleSidePadding)
+        }
+        if model.configError != nil {
+            let metrics = model.islandMetrics
+            return CGSize(width: max(metrics.notchWidth, min(430, metrics.maximumWidth)),
+                          height: contentTopInset + 130)
+        }
+        let height = notchBandHeight + menuGap + CGFloat(menu.rowCount) * IslandMenuLayout.rowHeight + navigationBottomPadding
+        return CGSize(width: menu.width, height: height)
     }
 
     private var horizontalContentPadding: CGFloat {
-        let base: CGFloat = 26
-        return model.completing || model.configError == nil ? base + 8 : base
+        model.completing || model.configError == nil ? IslandMenuLayout.sideInset : 26
     }
 
     private var visibleSidePadding: CGFloat {
         horizontalContentPadding - 14
     }
 
+    private var notchBandHeight: CGFloat {
+        model.islandMetrics.hasNotch ? model.islandMetrics.notchDepth : 32
+    }
+
+    private let menuGap: CGFloat = 4
+
     private var navigationBottomPadding: CGFloat {
-        // The attached shell is inset 14pt from its frame on each side. A 25pt
-        // key is centered in a 37pt row, already leaving 6pt below the last key.
-        // Match the visible key-to-edge gap, rather than just the frame padding.
-        return max(0, visibleSidePadding - 6)
+        let rowInset = (IslandMenuLayout.rowHeight - IslandMenuLayout.iconSize) / 2
+        return max(0, visibleSidePadding - rowInset)
     }
 
     private var bottomContentPadding: CGFloat {
@@ -135,9 +96,8 @@ struct IslandView: View {
     }
 
     private var contentTopInset: CGFloat {
+        guard model.completing || model.configError != nil else { return 0 }
         if model.islandMetrics.hasNotch { return model.islandMetrics.notchDepth + 8 }
-        // Without a camera housing above the content, keep a toast optically
-        // centered and the route header as close as its side margin.
         return model.completing ? visibleSidePadding : 14
     }
 
@@ -156,38 +116,35 @@ struct IslandView: View {
         )
     }
 
-    private var shellAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.9)
-    }
-
     var body: some View {
+        let metrics = model.islandMetrics
+        let menu = IslandMenuLayout(options: model.menuOptions, notchWidth: metrics.hasNotch ? metrics.notchWidth : 0,
+                                    maximumWidth: metrics.maximumWidth, route: model.routeLabels)
+        let size = targetSize(menu)
         ZStack(alignment: .top) {
             Color.clear
-            island
-                .modifier(IslandShake(animatableData: shake))
-
+            island(menu)
+                .modifier(InvalidKeyFeedback(count: model.invalidCount))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // Animate the parent's centering placement together with the shell's
-        // size. A leaf-only animation moves to the destination left edge first,
-        // then grows from there, briefly exposing the physical notch on the right.
-        .animation(shellAnimation, value: layoutSize)
-        .animation(shellAnimation, value: model.path)
         .preferredColorScheme(.dark)
-        .onChange(of: targetWidth) { _, _ in updateLayoutSize() }
-        .onChange(of: targetHeight) { _, _ in updateLayoutSize() }
-        .onDisappear { entranceTask?.cancel() }
-        .onChange(of: model.presentationID) { _, _ in openIsland() }
+        // Animate the parent placement and shell together, keeping the notch centered.
+        .onChange(of: size) { _, newSize in
+            guard model.active else { return }
+            withAnimation(reduceMotion || !expanded ? nil : .snappy(duration: 0.24, extraBounce: 0)) {
+                layoutSize = newSize
+            }
+        }
+        .onChange(of: model.presentationID) { _, _ in
+            if model.active { openIsland(size) }
+            else { model.overlays.finishHiding(presentationID: model.presentationID) }
+        }
         .onChange(of: model.active) { _, active in
             if !active { closeIsland() }
         }
-        .onChange(of: model.invalidCount) { _, _ in
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: 0.22)) { shake += 1 }
-        }
     }
 
-    private var island: some View {
+    private func island(_ menu: IslandMenuLayout) -> some View {
         // Keep the content at its destination size throughout the reveal. Only
         // the mask changes size, so labels never squeeze into the closed notch.
         silhouette
@@ -204,7 +161,7 @@ struct IslandView: View {
                         errorContent(error)
                             .transition(.opacity)
                     } else {
-                        navigationContent
+                        navigationContent(menu)
                             .transition(.opacity)
                     }
                 }
@@ -212,6 +169,7 @@ struct IslandView: View {
                 .padding(.horizontal, horizontalContentPadding)
                 .padding(.bottom, bottomContentPadding)
                 .frame(width: layoutSize.width, height: layoutSize.height, alignment: .top)
+                .blur(radius: contentVisible || reduceMotion ? 0 : 3)
                 .opacity(contentVisible ? 1 : 0)
                 .offset(y: contentVisible || reduceMotion ? 0 : -4)
                 .frame(width: expanded ? layoutSize.width : closedSize.width,
@@ -224,108 +182,38 @@ struct IslandView: View {
             .accessibilityElement(children: .contain)
     }
 
-    private var navigationContent: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                Group {
-                    VStack(spacing: 0) {
-                        routeHeader
-                            .frame(height: 24)
-                            .padding(.bottom, 7)
-                        Rectangle()
-                            .fill(.white.opacity(0.065))
-                            .frame(height: 1)
-                            .padding(.bottom, 7)
-                    }
-                    // Lay out glyphs at their final width. Only the surrounding
-                    // opacity transition animates; head truncation cannot sweep
-                    // across the text as an inherited frame animation expands.
-                    .frame(width: max(0, targetWidth - horizontalContentPadding * 2), alignment: .leading)
-                    .transaction { $0.animation = nil }
-                    .id(model.path)
-                    .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.16)))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 39, alignment: .top)
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(Array(columns.enumerated()), id: \.offset) { columnIndex, column in
-                    if columnIndex > 0 {
-                        Rectangle()
-                            .fill(.white.opacity(0.065))
-                            .frame(width: 1, height: CGFloat(rowCount) * 37 - 7)
-                            .padding(.horizontal, 1)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(Array(column.enumerated()), id: \.element.id) { rowIndex, node in
-                            optionRow(node)
-                                .frame(height: 37)
+    private func navigationContent(_ menu: IslandMenuLayout) -> some View {
+        VStack(spacing: menuGap) {
+            notchBand(menu)
+            KeyOptionGrid(columns: menu.columns, icons: model.islandIcons)
+            // Keep the brand outside the route transition so it never fades between groups.
+            .frame(width: menu.width - 2 * IslandMenuLayout.sideInset, alignment: .top)
+            .id(model.path)
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: 3)).animation(.easeOut(duration: 0.115).delay(0.05)),
+                removal: .opacity.animation(.easeOut(duration: 0.055))
+            ))
+            .animation(reduceMotion || !expanded ? nil : .easeOut(duration: 0.14), value: model.path)
+        }
+    }
 
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .top)
-                }
-            }
-            .id(model.path.joined(separator: "\u{1F}"))
+    private func notchBand(_ menu: IslandMenuLayout) -> some View {
+        let hasNotch = model.islandMetrics.hasNotch
+        let route = menu.breadcrumbs
+        return HStack(spacing: menu.centerGap) {
+            MenuWordmark()
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            MenuBreadcrumbs(route: route)
+            .id(model.path)
             .transition(.opacity)
-
+            .animation(reduceMotion || !expanded ? nil : .easeOut(duration: 0.12), value: model.path)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: hasNotch ? .center : .trailing)
+            .clipped()
         }
-    }
-
-    private struct RouteCrumb: Identifiable {
-        let id: String
-        let label: String
-        let isCurrent: Bool
-    }
-
-    private var routeHeader: some View {
-        let labels = routeLabels
-        let fitted = BreadcrumbLayout.fit(labels: labels,
-            availableWidth: max(0, targetWidth - horizontalContentPadding * 2))
-        let crumbs = fitted.labels.enumerated().map { index, label in
-            let depth = fitted.omittedCount + index + 1
-            return RouteCrumb(id: model.path.prefix(depth).joined(separator: "\u{1F}"),
-                              label: label, isCurrent: depth == model.path.count)
-        }
-        return HStack(spacing: 0) {
-            if labels.isEmpty {
-                Text("PRELUDE")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            if fitted.omittedCount > 0 {
-                Text("…")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.42))
-            }
-            ForEach(crumbs) { crumb in
-                if fitted.omittedCount > 0 || crumb.id != crumbs.first?.id {
-                    routeSeparator
-                }
-                Text(crumb.label)
-                    .font(.system(size: 12, weight: crumb.isCurrent ? .semibold : .regular))
-                    .foregroundStyle(.white.opacity(crumb.isCurrent ? 0.65 : 0.38))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .layoutPriority(crumb.isCurrent ? 1 : 0)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Follow the animated shell width so neither side jumps ahead of the mask.
+        .frame(width: layoutSize.width - 2 * IslandMenuLayout.sideInset, height: notchBandHeight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(labels.isEmpty ? "Prelude" : labels.joined(separator: "，"))
-    }
-
-    private var routeSeparator: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.gray)
-            .frame(width: BreadcrumbLayout.separatorWidth)
-            .padding(.horizontal, BreadcrumbLayout.separatorSpacing)
-    }
-
-    private func optionRow(_ node: KeyNode) -> some View {
-        KeyOptionRow(node: node, accentHex: accentHex)
+        .accessibilityLabel((["Prelude"] + model.routeLabels).joined(separator: "，"))
     }
 
     private var toastIcon: (symbol: String, color: Color, label: String)? {
@@ -364,7 +252,7 @@ struct IslandView: View {
         HStack(alignment: .top, spacing: 11) {
             Image(systemName: "exclamationmark.circle")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(islandAccent)
+                .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 5) {
                 Text(model.config == nil ? "配置需要修正" : "新配置未生效")
                     .font(.system(size: 13, weight: .semibold))
@@ -375,46 +263,30 @@ struct IslandView: View {
                     .lineLimit(3)
                 Text("⌘, 打开偏好设置")
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundStyle(islandAccent.opacity(0.65))
+                    .foregroundStyle(Color.accentColor.opacity(0.65))
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func updateLayoutSize() {
-        guard model.active else { return }
-        layoutSize = CGSize(width: targetWidth, height: targetHeight)
-    }
-
-    private func openIsland() {
-        entranceTask?.cancel()
-        updateLayoutSize()
-        guard !reduceMotion else {
+    private func openIsland(_ size: CGSize) {
+        guard !expanded else { return }
+        layoutSize = size
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88)) {
             expanded = true
-            contentVisible = true
-            return
         }
-        // A cancellable next-frame reveal also handles Escape or a fast action
-        // arriving before the entrance begins. Reopening reverses the current
-        // spring instead of snapping the shell back to its closed geometry.
-        entranceTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled, model.active else { return }
-            withAnimation(shellAnimation) { expanded = true }
-            withAnimation(.easeOut(duration: 0.12).delay(0.055)) {
-                contentVisible = true
-            }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.11).delay(0.085)) {
+            contentVisible = true
         }
     }
 
     private func closeIsland() {
-        entranceTask?.cancel()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.07)) {
             contentVisible = false
         }
         let presentationID = model.presentationID
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.28), completionCriteria: .removed) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22), completionCriteria: .removed) {
             expanded = false
         } completion: {
             model.overlays.finishHiding(presentationID: presentationID)

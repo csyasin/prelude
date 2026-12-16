@@ -10,12 +10,11 @@ enum EdgeLightPreference {
 struct FlowingEdgeLight: NSViewRepresentable {
     var active: Bool
     var reduceMotion: Bool
-    var accent: String
     var pressed: Bool
 
     func makeNSView(context: Context) -> EdgeLightSurface { EdgeLightSurface() }
     func updateNSView(_ view: EdgeLightSurface, context: Context) {
-        view.configure(active: active, reduceMotion: reduceMotion, accent: accent, pressed: pressed)
+        view.configure(active: active, reduceMotion: reduceMotion, pressed: pressed)
     }
 }
 
@@ -23,7 +22,6 @@ final class EdgeLightSurface: NSView {
     override var isOpaque: Bool { false }
     private var active = false
     private var reduced = false
-    private var accent = ""
     private var renderedSize = CGSize.zero
     private var pressed = false
     private var resolvedAccent: NSColor?
@@ -38,13 +36,12 @@ final class EdgeLightSurface: NSView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(active: Bool, reduceMotion: Bool, accent: String, pressed: Bool) {
-        let color = NSColor(ThemeColor.color(accent))
+    func configure(active: Bool, reduceMotion: Bool, pressed: Bool) {
+        let color = NSColor.controlAccentColor.usingColorSpace(.sRGB)
         let needsRebuild = self.active != active || reduced != reduceMotion || resolvedAccent != color
         let changedPress = self.pressed != pressed
         self.active = active
         reduced = reduceMotion
-        self.accent = accent
         resolvedAccent = color
         self.pressed = pressed
         if needsRebuild {
@@ -113,7 +110,7 @@ final class EdgeLightSurface: NSView {
         glowColors.removeAll()
         renderedSize = bounds.size
         guard active, bounds.width > 0, bounds.height > 0 else { return }
-        let colors = [NSColor(ThemeColor.color(accent)),
+        let colors = [resolvedAccent ?? NSColor.controlAccentColor,
                       NSColor(srgbRed: 0.24, green: 0.62, blue: 1, alpha: 1),
                       NSColor(srgbRed: 0.73, green: 0.39, blue: 0.96, alpha: 1)]
         let now = CACurrentMediaTime()

@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onShowPreferences = { [weak self] in self?.showPreferences() }
         configureMainMenu()
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        applyIcons()
+        applyMenuIcon()
         let menu = NSMenu()
         addItem(to: menu, title: "打开 Prelude", action: #selector(activate))
         menu.addItem(.separator())
@@ -134,11 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item)
         updateMenuItems.append(item)
     }
-    private func applyIcons() {
-        if let appURL = Bundle.main.url(forResource: "Prelude", withExtension: "icns"),
-           let appIcon = NSImage(contentsOf: appURL) {
-            NSApp.applicationIconImage = appIcon
-        }
+    private func applyMenuIcon() {
         if let menuURL = Bundle.main.url(forResource: "PreludeMenuTemplate", withExtension: "png"),
            let menuIcon = NSImage(contentsOf: menuURL) {
             menuIcon.size = NSSize(width: 20, height: 20)
@@ -156,11 +152,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showPreferences() {
         model.dismiss()
         if preferencesWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(model: model, updater: updater)))
+            let controller = NSHostingController(rootView: PreferencesView(model: model, updater: updater))
+            let window = NSWindow(contentViewController: controller)
             window.title = "Prelude Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isRestorable = false
             window.isReleasedWhenClosed = false
+            // The scrollable fallback has no minimum height. Start at the natural
+            // content height, capped by the space available below the title bar.
+            if let screen = window.screen ?? NSScreen.main {
+                let available = window.contentRect(forFrameRect: screen.visibleFrame).size
+                window.setContentSize(controller.sizeThatFits(in: available))
+            }
             window.center()
             preferencesWindow = NSWindowController(window: window)
         }
