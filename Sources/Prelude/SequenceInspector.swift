@@ -71,16 +71,20 @@ struct SequenceInspector: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text("按键序列").font(.headline)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(ancestors) { group in
-                            Text(group.keyLabel).modifier(RoundedKeycap(outlined: true))
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                        }
-                        keyButton
-                    }.padding(2)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(ancestors) { group in
+                                Text(group.keyLabel).modifier(RoundedKeycap(outlined: true))
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                            keyButton.id(item.id)
+                        }.padding(2)
+                    }
+                    .onChange(of: recording, initial: true) { _, _ in
+                        proxy.scrollTo(item.id)
+                    }
                 }
-                .defaultScrollAnchor(.trailing)
                 if invalidKey {
                     Text("请输入单个字母、数字、空格或符号，@ 和 # 除外。")
                         .foregroundStyle(.orange).font(.caption)
