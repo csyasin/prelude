@@ -1,16 +1,15 @@
 import AppKit
-import PreludeCore
 
 @MainActor
 final class ActionRunner {
     var onError: ((String) -> Void)?
     private var processes: [UUID: Process] = [:]
-    func run(_ binding: Binding) {
+    func run(_ script: String, label: String) {
         let process = Process()
         let id = UUID()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         // No login/interactive startup files, and no animation completion delay.
-        process.arguments = ["-f", "-c", binding.action]
+        process.arguments = ["-f", "-c", script]
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
@@ -20,7 +19,7 @@ final class ActionRunner {
         process.terminationHandler = { [weak self] finished in
             Task { @MainActor in
                 self?.processes.removeValue(forKey: id)
-                if finished.terminationStatus != 0 { self?.onError?("“\(binding.label)” 执行失败，退出码 \(finished.terminationStatus)。请在终端检查脚本或将输出重定向到日志。") }
+                if finished.terminationStatus != 0 { self?.onError?("“\(label)” 执行失败，退出码 \(finished.terminationStatus)。请在终端检查脚本或将输出重定向到日志。") }
             }
         }
         do { try process.run(); processes[id] = process }

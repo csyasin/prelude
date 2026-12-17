@@ -155,14 +155,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let controller = NSHostingController(rootView: PreferencesView(model: model, updater: updater))
             let window = NSWindow(contentViewController: controller)
             window.title = "Prelude Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = style.union(.fullSizeContentView)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.isMovableByWindowBackground = true
             window.isRestorable = false
             window.isReleasedWhenClosed = false
-            // The scrollable fallback has no minimum height. Start at the natural
-            // content height, capped by the space available below the title bar.
+            // Measure below the window buttons, then include their inset in the full window.
             if let screen = window.screen ?? NSScreen.main {
-                let available = window.contentRect(forFrameRect: screen.visibleFrame).size
-                window.setContentSize(controller.sizeThatFits(in: available))
+                var content = NSWindow.contentRect(forFrameRect: screen.visibleFrame, styleMask: style)
+                content.size = controller.sizeThatFits(in: content.size)
+                window.setContentSize(NSWindow.frameRect(forContentRect: content, styleMask: style).size)
             }
             window.center()
             preferencesWindow = NSWindowController(window: window)

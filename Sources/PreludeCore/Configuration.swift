@@ -30,12 +30,30 @@ public struct KeyNode: Identifiable {
     public internal(set) var iconName: String?
     /// Normalized sRGB digits without the configuration's leading #.
     public internal(set) var colorHex: String?
-    public var id: String { path.joined(separator: "\u{1F}") }
+    static func identifier(for path: [String]) -> String { path.joined(separator: "\u{1F}") }
+    public var id: String { Self.identifier(for: path) }
+    public var iconTint: IconTint { IconTint(path: path, colorHex: colorHex) }
     public var key: String { path.last! }
     public var keyDisplay: String { key == " " ? "Space" : key.uppercased() }
     public var keyAccessibilityLabel: String { key == " " ? "空格键" : key }
     public var flattened: [KeyNode] { [self] + children.flatMap(\.flattened) }
 }
+
+/// Default colors are stable for a full key sequence during this process only.
+/// They are display values and must never be written back as explicit colors.
+public struct IconTint: Equatable {
+    private static let palette = ["FF5775", "FF9D42", "FFD351", "56DB90", "33D9C2",
+                                  "51CCFF", "619AFF", "B692FF", "F48BE7"]
+    public let hex: String
+    public let isCustom: Bool
+
+    init(path: [String], colorHex: String?) {
+        isCustom = colorHex != nil
+        let hash = UInt(bitPattern: KeyNode.identifier(for: path).hashValue)
+        hex = colorHex ?? Self.palette[Int(hash % UInt(Self.palette.count))]
+    }
+}
+
 public struct Navigator {
     public private(set) var path: [String] = []
     public init() {}

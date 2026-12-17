@@ -35,9 +35,13 @@ enum InteractionEffect: String, CaseIterable, Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var interactionEffect = InteractionEffect(rawValue: UserDefaults.standard.string(forKey: InteractionEffect.preferenceKey) ?? "") ?? .island
+    private(set) var iconResolver = IslandIcon.Resolver()
     private(set) var islandIcons: [String: IslandIcon] = [:]
     @Published var config: Configuration? {
-        didSet { islandIcons = config.map(IslandIcon.resolve) ?? [:] }
+        didSet {
+            iconResolver = IslandIcon.Resolver()
+            islandIcons = config.map(iconResolver.resolve) ?? [:]
+        }
     }
     @Published var path: [String] = []
     var menuOptions: [KeyNode] {
@@ -66,11 +70,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var usesCustomHotkey = false
     let configURL: URL
     let hotkey = GlobalHotkey()
-    let runner = ActionRunner()
+    let runner: ActionRunner?
     var overlays: OverlayController!
     private var navigator = Navigator()
     private var reloadTimer: Timer?
-    private var lastContent: Data?
+    @Published private(set) var lastContent: Data?
+    private var editRevision = 0
     private let loadQueue = DispatchQueue(label: "dev.yasin.prelude.config", qos: .utility)
     private var reading = false
     private var monitor: Any?
@@ -85,6 +90,7 @@ final class AppModel: ObservableObject {
 
     init() {
         preview = CommandLine.arguments.contains("--preview")
+        runner = preview ? nil : ActionRunner()
         if let index = CommandLine.arguments.firstIndex(of: "--config"), CommandLine.arguments.count > index + 1 {
             configURL = URL(fileURLWithPath: CommandLine.arguments[index + 1])
         } else {
@@ -95,7 +101,7 @@ final class AppModel: ObservableObject {
         hotkey.onPress = { [weak self] in
             MainActor.assumeIsolated { self?.toggle() }
         }
-        runner.onError = { [weak self] error in self?.showError(error) }
+        runner?.onError = { [weak self] error in self?.showError(error) }
     }
     func start() {
         colorObserver = NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -182,18 +188,36 @@ final class AppModel: ObservableObject {
         }
         if synchronous {
             let (data, result) = load()
+            reading = false
             accept(data: data, result: result)
         } else {
+            let revision = editRevision
             loadQueue.async { [weak self] in
                 let (data, result) = load()
-                DispatchQueue.main.async { self?.accept(data: data, result: result) }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    // A poll that started before an editor save may contain the old file.
+                    self.reading = false
+                    guard revision == self.editRevision else { return }
+                    self.accept(data: data, result: result)
+                }
             }
         }
     }
+    func saveSequences(_ document: SequenceDocument, replacing expected: Data) throws -> Data {
+        let data = try document.save(to: configURL, replacing: expected)
+        editRevision += 1
+        if active {
+            lastContent = data
+            deferredReload = true
+        } else {
+            accept(data: data, result: Result { try Configuration.parse(String(decoding: data, as: UTF8.self)) })
+        }
+        return data
+    }
     private func accept(data: Data?, result: Result<Configuration, Error>?) {
-        reading = false
         guard !active else { deferredReload = true; return }
-        lastContent = data
+        if lastContent != data { lastContent = data }
         guard let result else { return }
         do {
             let candidate = try result.get()
@@ -267,7 +291,7 @@ final class AppModel: ObservableObject {
         case .action(let binding):
             // Keep the parent menu in place until the overlay has closed.
             dismiss()
-            if !preview { runner.run(binding) }
+            runner?.run(binding.action, label: binding.label)
         }
     }
 

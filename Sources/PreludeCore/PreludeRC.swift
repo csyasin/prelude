@@ -12,7 +12,8 @@ enum PreludeRC {
             self.key = key; self.name = name; self.line = line; self.script = script
         }
     }
-    static func parse(_ text: String) throws -> [KeyNode] {
+    // Editors also need the source locations of repeated group references.
+    static func parse(_ text: String, onLine: ((Int, [String], Bool) -> Void)? = nil) throws -> [KeyNode] {
         let root = Draft(key: "", name: "root", line: 1)
         var context: [Draft] = []
         func failure(_ line: Int, _ message: String) -> ConfigError { ConfigError("第 \(line) 行：\(message)") }
@@ -66,7 +67,11 @@ enum PreludeRC {
             if content.hasPrefix("@") {
                 let depth = content.prefix(while: { $0 == "@" }).count
                 let rest = trim(String(content.dropFirst(depth)))
-                if depth == 1 && rest.isEmpty { context = []; continue }
+                if depth == 1 && rest.isEmpty {
+                    context = []
+                    onLine?(index, [], false)
+                    continue
+                }
                 guard depth <= context.count + 1 else { throw failure(line, "分组层级不能跳级；缺少第 \(depth - 1) 层上下文。") }
                 let (key, suffix) = try keyAndRest(rest, line: line)
                 let parent = depth == 1 ? root : context[depth - 2]
@@ -89,6 +94,7 @@ enum PreludeRC {
                     parent.children.append(group)
                 }
                 context = Array(context.prefix(depth - 1)) + [group]
+                onLine?(index, context.map(\.key), name != nil)
                 continue
             }
             let (key, suffix) = try keyAndRest(String(content), line: line)
@@ -102,6 +108,7 @@ enum PreludeRC {
             let parent = context.last ?? root
             guard !parent.children.contains(where: { $0.key == key }) else { throw failure(line, "当前分组的按键 \(key == " " ? "<space>" : key) 重复。") }
             parent.children.append(Draft(key: key, name: name, line: line, script: script))
+            onLine?(index, context.map(\.key) + [key], true)
         }
         func freeze(_ node: Draft, prefix: [String]) throws -> KeyNode {
             let path = prefix + [node.key]

@@ -7,6 +7,9 @@ struct PreferencesView: View {
     @ObservedObject var updater: AppUpdater
     @StateObject private var recorder = ShortcutRecorder()
     @StateObject private var launchAtLogin = LaunchAtLogin()
+    @StateObject private var editor = SequenceEditor()
+    @State private var editingSequences = false
+    @Namespace private var tabSelection
     @AppStorage(EdgeLightPreference.enabledKey) private var edgeLightEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveringShortcut = false
@@ -14,14 +17,24 @@ struct PreferencesView: View {
     @State private var errorTitle = "无法设置快捷键"
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            sections.fixedSize(horizontal: false, vertical: true)
-            ScrollView { sections }
+        VStack(spacing: 0) {
+            tabs.padding(.bottom, 14)
+            if editingSequences {
+                SequenceEditorView(editor: editor, model: model)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    sections.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { sections }
+                }
+            }
         }
         .frame(width: 680)
         .background(.background)
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: model.interactionEffect)
         .onAppear { launchAtLogin.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            editor.save()
+        }
         .onChange(of: model.active) { _, active in
             if active { recorder.cancel() }
         }
@@ -34,8 +47,44 @@ struct PreferencesView: View {
         message: { Text(errorMessage ?? "") }
     }
 
+    @ViewBuilder private var tabs: some View {
+        let control = HStack(spacing: 3) {
+            tab("通用", icon: "slider.horizontal.3", sequences: false)
+            tab("按键序列", icon: "command", sequences: true)
+        }
+        .padding(4)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: editingSequences)
+        if #available(macOS 26.0, *) {
+            control.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            control.background(.regularMaterial, in: Capsule())
+        }
+    }
+
+    private func tab(_ label: String, icon: String, sequences: Bool) -> some View {
+        let selected = editingSequences == sequences
+        return Button {
+            recorder.cancel()
+            editingSequences = sequences
+        } label: {
+            Label(label, systemImage: icon)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 106, height: 30)
+                .foregroundStyle(selected ? .primary : .secondary)
+                .background {
+                    if selected {
+                        Capsule().fill(Color.primary.opacity(0.13))
+                            .matchedGeometryEffect(id: "selection", in: tabSelection)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private var sections: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 12) {
                 sectionTitle("交互效果")
                 effectChoices
@@ -93,7 +142,7 @@ struct PreferencesView: View {
                 }
             }
         }
-        .padding(30)
+        .padding([.horizontal, .bottom], 30)
     }
 
     @ViewBuilder private var shortcutControls: some View {
@@ -185,7 +234,7 @@ struct PreferencesView: View {
             sectionTitle(title)
             VStack(alignment: .leading, spacing: 12, content: content)
                 .padding(18)
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 18))
+                .modifier(PreferenceGlass())
         }
     }
 
@@ -234,7 +283,7 @@ struct PreferencesView: View {
                     }
                     .padding(14)
                     .contentShape(RoundedRectangle(cornerRadius: 20))
-                    .modifier(PreferenceGlass(selected: model.interactionEffect == effect))
+                    .modifier(PreferenceGlass(selected: model.interactionEffect == effect, interactive: true))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(effect.title)
@@ -283,12 +332,16 @@ struct PreferencesView: View {
 }
 
 private struct PreferenceGlass: ViewModifier {
-    let selected: Bool
+    var selected = false
+    var interactive = false
+
     @ViewBuilder func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20)
         if #available(macOS 26.0, *) {
-            content.glassEffect(.regular.tint(selected ? Color.accentColor.opacity(0.16) : .clear).interactive(), in: RoundedRectangle(cornerRadius: 20))
+            let tint = selected ? Color.accentColor.opacity(0.16) : .clear
+            content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            content.background(.regularMaterial, in: shape)
         }
     }
 }

@@ -27,38 +27,11 @@ private struct KeyOptionRow: View {
     let node: KeyNode
     let icon: IslandIcon?
 
-    // The process-randomized hash keeps a shortcut's tint stable across view
-    // updates and config reloads without writing anything to the user's file.
-    private static let palette = ["FF5775", "FF9D42", "FFD351", "56DB90", "33D9C2",
-                                  "51CCFF", "619AFF", "B692FF", "F48BE7"]
-    private var tintHex: String {
-        node.colorHex ?? Self.palette[Int(UInt(bitPattern: node.id.hashValue) % UInt(Self.palette.count))]
-    }
-
-    @ViewBuilder private var badge: some View {
-        let tint = Color(iconHex: tintHex)
-        let size = IslandMenuLayout.iconSize
-        switch icon ?? .symbol(node.binding == nil ? "folder.fill" : "bolt.fill") {
-        case .application(let image):
-            Image(nsImage: image)
-                .resizable().scaledToFit()
-                .frame(width: size, height: size)
-                .background(tint.opacity(node.colorHex == nil ? 0 : 0.22), in: RoundedRectangle(cornerRadius: 10))
-        case .symbol(let name):
-            tint.frame(width: size, height: size)
-                .mask {
-                    Image(systemName: name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .symbolRenderingMode(.monochrome)
-                }
-                .background(tint.relativeLuminance < 0.14 ? Color.white.opacity(0.68) : tint.opacity(0.16),
-                            in: RoundedRectangle(cornerRadius: 10))
-        }
-    }
-
     var body: some View {
         HStack(spacing: 0) {
-            badge.fixedSize().padding(.trailing, 10)
+            ShortcutIcon(icon: icon ?? .symbol(node.binding == nil ? "folder.fill" : "bolt.fill"),
+                         tint: node.iconTint, size: IslandMenuLayout.iconSize)
+                .fixedSize().padding(.trailing, 10)
             Text(node.label)
                 .font(.system(size: IslandMenuLayout.labelSize, weight: .medium))
                 .foregroundStyle(.white.opacity(0.95))
