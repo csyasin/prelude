@@ -4,23 +4,19 @@ import XCTest
 final class SequenceDocumentTests: XCTestCase {
     private let sample = """
     # header
-    x - 根指令 : printf "a: #b"
-    @ a - 应用 [folder.fill #FA0]
-    s - Safari : open https://example.org/a#section
-    # group
-    @@ b - 工具
-    @@@ c - 子项
-    <space> - 空格 : echo "$HOME"
-    @@ b
-    p - 另一条 : true
-    @ a
-    t - 终端 : open -a Terminal
-    @ g - 前往
-    f - Finder : open -b com.apple.finder
-    @ a - 应用 [folder.fill #FA0]
-    z - 最后 : echo 'x'
-    @
-    y - 根 : true
+    x 根指令 : printf "a: #b"
+    a 应用 [folder.fill #FA0]
+        s Safari : open https://example.org/a#section
+        # group
+        b 工具
+            c 子项
+                <space> 空格 : echo "$HOME"
+            p 另一条 : true
+        t 终端 : open -a Terminal
+        z 最后 : echo 'x'
+    g 前往
+        f Finder : open -b com.apple.finder
+    y 根 : true
     # end
 
     """
@@ -59,20 +55,19 @@ final class SequenceDocumentTests: XCTestCase {
 
     func testUnchangedAndSingleEditPreserveFormatting() throws {
         let original = "\u{FEFF}" + sample.replacingOccurrences(of: "\n", with: "\r\n")
-            .replacingOccurrences(of: "t - 终端", with: "   t - 终端")
+            .replacingOccurrences(of: "s Safari", with: "s   Safari")
         var document = try SequenceDocument(original)
         XCTAssertEqual(try document.serialized(), original)
         document.entries[1].children[2].name = "Terminal"
         XCTAssertEqual(try document.serialized(), original.replacingOccurrences(of: "终端", with: "Terminal"))
     }
 
-    func testGroupRenameUpdatesAllReferences() throws {
+    func testGroupRenameKeepsChildren() throws {
         var document = try SequenceDocument(sample)
         document.entries[1].key = " "
         document.entries[1].name = "常用"
         let text = try document.serialized()
-        XCTAssertTrue(text.contains("\n@ <space>\n"))
-        XCTAssertEqual(text.components(separatedBy: "@ <space> - 常用 [folder.fill #FFAA00]").count, 3)
+        XCTAssertEqual(text.components(separatedBy: "<space> 常用 [folder.fill #FFAA00]").count, 2)
         let config = try Configuration.parse(text)
         XCTAssertEqual(config.nodesByPath[[" ", "b", "c", " "]]?.binding?.action, "echo \"$HOME\"")
         XCTAssertEqual(config.nodesByPath[[" ", "z"]]?.label, "最后")
@@ -83,8 +78,8 @@ final class SequenceDocumentTests: XCTestCase {
         document.entries.swapAt(0, 1)
         document.entries[0].children.swapAt(0, 1)
         let text = try document.serialized()
-        XCTAssertTrue(text.contains("# group\n@@ b"))
-        XCTAssertTrue(text.contains("@ a - 应用 [folder.fill #FA0]"))
+        XCTAssertTrue(text.contains("# group\n    b"))
+        XCTAssertTrue(text.contains("a 应用 [folder.fill #FA0]"))
         XCTAssertTrue(text.hasSuffix("# end\n"))
         let config = try Configuration.parse(text)
         XCTAssertEqual(config.tree.map(\.key), ["a", "x", "g", "y"])
@@ -95,7 +90,7 @@ final class SequenceDocumentTests: XCTestCase {
     }
 
     func testConvertingCommandPreservesActionUnderNewGroup() throws {
-        var draft = try SequenceDocument("a - 应用 [terminal #FA0] : echo 'ok'\nb - 根 : true")
+        var draft = try SequenceDocument("a 应用 [terminal #FA0] : echo 'ok'\nb 根 : true")
         let id = draft.entries[0].id
         draft.entries[0].convertToGroup()
         XCTAssertEqual(draft.entries[0].id, id)
@@ -104,6 +99,16 @@ final class SequenceDocumentTests: XCTestCase {
         XCTAssertEqual(parsed.bindings.map(\.sequence), [["a","a"], ["b"]])
         XCTAssertEqual(parsed.bindings.first?.action, "echo 'ok'")
         XCTAssertEqual(parsed.nodesByPath[["a","a"]]?.iconName, "terminal")
+    }
+
+    func testTabIndentSurvivesReorderingAndNewLevels() throws {
+        var document = try SequenceDocument("a Apps\n\tc Chrome : open -a Chrome\n\tf Finder : open -a Finder\n")
+        document.entries[0].children.swapAt(0, 1)
+        document.entries[0].children[1].convertToGroup()
+        XCTAssertEqual(try document.serialized(),
+                       "a Apps\n\tf Finder : open -a Finder\n\tc Chrome\n\t\tc Chrome : open -a Chrome\n")
+        document.entries[0].name = "A: B"
+        XCTAssertThrowsError(try document.serialized())
     }
 
     func testCreateStyleAndDelete() throws {
@@ -120,19 +125,32 @@ final class SequenceDocumentTests: XCTestCase {
         group.children = [command]
         document.entries = [group]
         let serialized = try document.serialized()
-        XCTAssertTrue(serialized.hasPrefix("# header\n@ . - 工具\n<space> - 打印 [terminal.fill #0099FF]"))
+        XCTAssertEqual(command.keyLabel, "␣")
+        XCTAssertEqual(command.keyAccessibilityLabel, "空格键")
+        XCTAssertTrue(serialized.hasPrefix("# header\n. 工具\n    <space> 打印 [terminal.fill #0099FF]"))
         XCTAssertEqual(try Configuration.parse(serialized).bindings.first?.action, command.script)
         document = try SequenceDocument(serialized)
         document.entries.removeAll()
         XCTAssertThrowsError(try document.serialized())
     }
 
+    func testRejectsTabBindingButPreservesTabIndentAndScript() throws {
+        var document = try SequenceDocument("a Apps\n\tc Chrome : echo 'a@b\t<tab>'\n")
+        document.entries[0].key = "\t"
+        XCTAssertThrowsError(try document.serialized())
+        document.entries[0].key = "a"
+        document.entries[0].children[0].key = "\t"
+        XCTAssertThrowsError(try document.serialized())
+        document.entries[0].children[0].key = "@"
+        XCTAssertEqual(try document.serialized(), "a Apps\n\t@ Chrome : echo 'a@b\t<tab>'\n")
+    }
+
     func testRejectsIncompleteAmbiguousAndDuplicateDrafts() throws {
         let document = try SequenceDocument(sample)
         let edits: [(inout SequenceEntry) -> Void] = [
-            { $0.key = "a" }, { $0.key = "@" }, { $0.key = "#" }, { $0.key = "ab" },
+            { $0.key = "a" }, { $0.key = "\n" }, { $0.key = "#" }, { $0.key = "ab" },
             { $0.name = "  " }, { $0.name = "a:b" }, { $0.name = "name [tag]" },
-            { $0.script = " " }, { $0.script = "first\nx - second : true" },
+            { $0.script = " " }, { $0.script = "first\nx second : true" },
             { $0.isGroup = true }, { $0.color = "ZZZZZZ" }
         ]
         for edit in edits {

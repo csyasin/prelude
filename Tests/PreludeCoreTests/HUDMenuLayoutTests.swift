@@ -3,7 +3,7 @@ import XCTest
 
 final class HUDMenuLayoutTests: XCTestCase {
     private func options() throws -> [KeyNode] {
-        try Configuration.parse("abcdefghijk".map { "\($0) - Action : true" }.joined(separator: "\n")).tree
+        try Configuration.parse("abcdefghijk".map { "\($0) Action : true" }.joined(separator: "\n")).tree
     }
 
     func testNormalScreenKeepsAllLevelsInOneColumn() throws {
@@ -30,7 +30,7 @@ final class HUDMenuLayoutTests: XCTestCase {
 
     func testLongNamesAndPathAreBounded() throws {
         let long = String(repeating: "长", count: 50)
-        let nodes = try Configuration.parse("<space> - \(long) : true").tree
+        let nodes = try Configuration.parse("<space> \(long) : true").tree
         let menu = HUDMenuLayout(options: nodes, route: [long, "Volume"], available: CGSize(width: 300, height: 480))
         XCTAssertEqual(menu.width, 300)
         XCTAssertEqual(menu.breadcrumbs.omittedCount, 1)

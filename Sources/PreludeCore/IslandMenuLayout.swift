@@ -20,8 +20,7 @@ public struct IslandMenuLayout {
         return options.reduce(CGFloat.zero) { result, node in
             let label = (node.label as NSString).size(withAttributes: [.font: font]).width
             // Icon, 10pt label gap, optional group count, and 14pt before the key.
-            let keyWidth = node.key == " " ? 60 : Self.keyWidth
-            let controls = Self.iconSize + 10 + (node.binding == nil ? 34 : 0) + 14 + keyWidth
+            let controls = Self.iconSize + 10 + (node.binding == nil ? 34 : 0) + 14 + Self.keyWidth
             return max(result, ceil(label) + controls)
         }
     }

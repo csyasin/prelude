@@ -183,7 +183,8 @@ struct SequenceEditorView: View {
                 SequenceGlyph(item: entry, parentPath: editor.ancestors.map(\.key), resolver: model.iconResolver, size: 28)
                 Text(entry.displayName).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 0)
-                Text(entry.keyLabel).font(.system(size: 11, weight: .semibold, design: .rounded))
+                KeycapLabel(label: entry.keyLabel, compact: true)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 5).frame(minWidth: 22, minHeight: 22)
                     .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
             }
@@ -239,7 +240,6 @@ struct SequenceEditorView: View {
 
 extension SequenceEntry {
     var displayName: String { name.isEmpty ? (isGroup ? "未命名分组" : "未命名指令") : name }
-    var keyLabel: String { key.isEmpty ? "?" : key == " " ? "Space" : key.uppercased() }
 }
 
 struct SequenceGlyph: View {

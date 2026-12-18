@@ -6,6 +6,26 @@ public struct ConfigError: LocalizedError {
     public init(_ message: String) { self.message = message }
 }
 
+/// Navigation uses the actual character. File tokens and keycap symbols are independent.
+public enum SequenceKey {
+    public static let spaceSymbol = "␣"
+    private static let spaceToken = "<space>"
+
+    public static func isValid(_ key: String) -> Bool {
+        guard key.utf8.count == 1, let byte = key.utf8.first else { return false }
+        return (32...126).contains(byte) && key == key.lowercased() && key != "#"
+    }
+
+    static func parse(_ text: String) -> String? {
+        if text == spaceToken { return " " }
+        return isValid(text) ? text : nil
+    }
+
+    static func token(_ key: String) -> String { key == " " ? spaceToken : key }
+    static func display(_ key: String) -> String { key == " " ? spaceSymbol : key.uppercased() }
+    static func accessibilityLabel(_ key: String) -> String { key == " " ? "空格键" : key }
+}
+
 public struct Binding: Equatable, Sendable {
     public let sequence: [String]
     public let label: String
@@ -34,8 +54,8 @@ public struct KeyNode: Identifiable {
     public var id: String { Self.identifier(for: path) }
     public var iconTint: IconTint { IconTint(path: path, colorHex: colorHex) }
     public var key: String { path.last! }
-    public var keyDisplay: String { key == " " ? "Space" : key.uppercased() }
-    public var keyAccessibilityLabel: String { key == " " ? "空格键" : key }
+    public var keyDisplay: String { SequenceKey.display(key) }
+    public var keyAccessibilityLabel: String { SequenceKey.accessibilityLabel(key) }
     public var flattened: [KeyNode] { [self] + children.flatMap(\.flattened) }
 }
 

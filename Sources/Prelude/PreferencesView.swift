@@ -185,7 +185,7 @@ struct PreferencesView: View {
             } label: {
                 HStack(spacing: 6) {
                     ForEach(model.activationHotkey.modifiers, id: \.self) { keycap(Image(systemName: $0)) }
-                    keycap(Text(model.activationHotkey.keyDisplay))
+                    keycap(KeycapLabel(label: model.activationHotkey.keyDisplay))
                 }
                 .frame(height: 32)
                 .contentShape(Rectangle())
@@ -194,7 +194,7 @@ struct PreferencesView: View {
             .onHover { hoveringShortcut = $0 }
             .help("点击录入新的快捷键")
             .accessibilityLabel("修改激活快捷键")
-            .accessibilityValue(model.activationHotkey.display)
+            .accessibilityValue(model.activationHotkey.accessibilityDisplay)
             if model.usesCustomHotkey {
                 Button {
                     do { try model.resetActivationHotkey() }
@@ -234,7 +234,7 @@ struct PreferencesView: View {
             sectionTitle(title)
             VStack(alignment: .leading, spacing: 12, content: content)
                 .padding(18)
-                .modifier(PreferenceGlass())
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -283,7 +283,7 @@ struct PreferencesView: View {
                     }
                     .padding(14)
                     .contentShape(RoundedRectangle(cornerRadius: 20))
-                    .modifier(PreferenceGlass(selected: model.interactionEffect == effect, interactive: true))
+                    .modifier(EffectChoiceGlass(selected: model.interactionEffect == effect))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(effect.title)
@@ -331,15 +331,14 @@ struct PreferencesView: View {
     }
 }
 
-private struct PreferenceGlass: ViewModifier {
-    var selected = false
-    var interactive = false
+private struct EffectChoiceGlass: ViewModifier {
+    let selected: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20)
         if #available(macOS 26.0, *) {
             let tint = selected ? Color.accentColor.opacity(0.16) : .clear
-            content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+            content.glassEffect(.regular.tint(tint).interactive(), in: shape)
         } else {
             content.background(.regularMaterial, in: shape)
         }

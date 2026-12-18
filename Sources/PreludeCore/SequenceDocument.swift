@@ -25,30 +25,29 @@ public struct SequenceEntry: Identifiable, Equatable {
         isGroup = true
     }
 
-    fileprivate var keyToken: String { key == " " ? "<space>" : key }
+    public var keyLabel: String { key.isEmpty ? "?" : SequenceKey.display(key) }
+    public var keyAccessibilityLabel: String { key.isEmpty ? "未设置" : SequenceKey.accessibilityLabel(key) }
+    fileprivate var keyToken: String { SequenceKey.token(key) }
 
-    fileprivate func line(depth: Int, reference: Bool = false) -> String {
-        let prefix = isGroup ? String(repeating: "@", count: depth) + " " : ""
-        if reference { return prefix + keyToken }
+    fileprivate var declaration: String {
         var title = name.trimmingCharacters(in: .whitespaces)
         let style = [symbol, color.isEmpty ? "" : "#" + color].filter { !$0.isEmpty }
         if !style.isEmpty { title += " [\(style.joined(separator: " "))]" }
-        return "\(prefix)\(keyToken) - \(title)" + (isGroup ? "" : " : " + script)
+        return "\(keyToken) \(title)" + (isGroup ? "" : " : " + script)
     }
 }
 
 /// A working copy. Stable identities let the editor change a group's key without
-/// losing its children, selection, comments or references in the source.
+/// losing its children, selection or associated comments.
 public struct SequenceDocument {
     public var entries: [SequenceEntry] = []
     private struct SourceLine {
         let index: Int
-        let path: [String]
-        let named: Bool
+        let id: UUID
+        let declaration: String
     }
-    private var originalEntries: [SequenceEntry] = []
     private var source: [SourceLine] = []
-    private var originals: [[String]: SequenceEntry] = [:]
+    private var indentUnit = PreludeRC.defaultIndent
     private let lines: [String]
     private let bom: String
     private let newline: String
@@ -63,12 +62,9 @@ public struct SequenceDocument {
             return trimmed.isEmpty || trimmed.hasPrefix("#")
         }) { return }
 
-        var locations: [SourceLine] = []
-        let nodes = try PreludeRC.parse(text) { index, path, named in
-            locations.append(SourceLine(index: index, path: path, named: named))
-        }
-        source = locations
-        var byPath: [[String]: SequenceEntry] = [:]
+        var locations: [[String]: Int] = [:]
+        let nodes = try PreludeRC.parse(text) { index, path in locations[path] = index }
+        var declarations: [SourceLine] = []
         func makeEntry(_ node: KeyNode) -> SequenceEntry {
             var entry = SequenceEntry(isGroup: node.binding == nil)
             entry.key = node.key
@@ -76,17 +72,18 @@ public struct SequenceDocument {
             entry.script = node.binding?.action ?? ""
             entry.symbol = node.iconName ?? ""
             entry.color = node.colorHex ?? ""
+            if let index = locations[node.path] {
+                declarations.append(SourceLine(index: index, id: entry.id, declaration: entry.declaration))
+            }
             entry.children = node.children.map(makeEntry)
-            byPath[node.path] = entry
             return entry
         }
         entries = nodes.map(makeEntry)
-        originalEntries = entries
-        originals = byPath
+        source = declarations
+        if source.contains(where: { lines[$0.index].first == "\t" }) { indentUnit = "\t" }
     }
 
     public func serialized() throws -> String {
-        var current: [UUID: SequenceEntry] = [:]
         func validate(_ siblings: [SequenceEntry], path: [String]) throws {
             var keys = Set<String>()
             for item in siblings {
@@ -94,47 +91,24 @@ public struct SequenceDocument {
                 let label = item.name.trimmingCharacters(in: .whitespaces)
                 let location = (path + [label.isEmpty ? "未命名" : label]).joined(separator: " › ")
                 func error(_ message: String) -> ConfigError { ConfigError("\(location)：\(message)") }
-                guard key.utf8.count == 1, let byte = key.utf8.first, (32...126).contains(byte),
-                      key == key.lowercased(), key != "@", key != "#" else { throw error("请输入单个按键，@ 和 # 为保留符号。") }
+                guard SequenceKey.isValid(key) else { throw error("请输入单个按键，# 为保留符号。") }
                 guard keys.insert(key).inserted else { throw error("同级按键 \(item.keyToken) 已被占用。") }
                 guard !label.isEmpty else { throw error("请输入名称。") }
                 guard ![item.name, item.script, item.symbol, item.color].contains(where: { $0.contains(where: \.isNewline) }) else {
                     throw error("配置只支持单行文本，多个命令可用 && 连接。")
                 }
+                guard !label.contains(":") else { throw error("名称不能包含英文冒号。") }
                 if item.isGroup {
                     guard !item.children.isEmpty else { throw error("请添加子项。") }
                 } else {
-                    guard !label.contains(":") else { throw error("指令名称不能包含英文冒号。") }
                     guard !item.script.trimmingCharacters(in: .whitespaces).isEmpty else { throw error("请输入脚本。") }
                     guard item.children.isEmpty else { throw error("请先移出分组内的子项。") }
                 }
-                current[item.id] = item
                 try validate(item.children, path: path + [label])
             }
         }
         try validate(entries, path: [])
-        func sameStructure(_ lhs: [SequenceEntry], _ rhs: [SequenceEntry]) -> Bool {
-            lhs.count == rhs.count && zip(lhs, rhs).allSatisfy {
-                $0.id == $1.id && $0.isGroup == $1.isGroup && sameStructure($0.children, $1.children)
-            }
-        }
-
-        var output = lines
-        if !sameStructure(entries, originalEntries) {
-            output = rebuiltLines()
-        } else {
-            // Preserve unrelated lines verbatim, including repeated context switches.
-            for line in source {
-                guard let old = originals[line.path], let item = current[old.id] else { continue }
-                let depth = line.path.count
-                let updated = item.line(depth: depth, reference: !line.named)
-                if updated != old.line(depth: depth, reference: !line.named) {
-                    let indent = lines[line.index].prefix { $0 == " " || $0 == "\t" }
-                    output[line.index] = String(indent) + updated
-                }
-            }
-        }
-        let text = bom + output.joined(separator: newline)
+        let text = bom + rebuiltLines().joined(separator: newline)
         let parsed = try PreludeRC.parse(text)
         func verify(_ items: [SequenceEntry], _ nodes: [KeyNode]) throws {
             guard items.count == nodes.count else { throw ConfigError("按键层级不一致。") }
@@ -153,50 +127,37 @@ public struct SequenceDocument {
 
     private func rebuiltLines() -> [String] {
         // Keep file-level comments in place and move leading comments with each declaration.
-        var output: [String] = []
+        var output = Array(lines.prefix(source.first?.index ?? lines.count))
+        if source.isEmpty, output.last == "" { output.removeLast() }
         var notes: [UUID: [String]] = [:]
-        var declarations: [UUID: (raw: String, canonical: String)] = [:]
-        var cursor = 0
-        var pending: [String] = []
+        var declarations: [UUID: SourceLine] = [:]
+        var cursor = output.count
         for line in source {
-            pending += lines[cursor..<line.index]
-            if cursor == 0 {
-                output = pending
-                pending = []
-            }
+            notes[line.id] = Array(lines[cursor..<line.index])
+            declarations[line.id] = line
             cursor = line.index + 1
-            if let item = originals[line.path], line.named, notes[item.id] == nil {
-                notes[item.id] = pending
-                declarations[item.id] = (lines[line.index], item.line(depth: line.path.count))
-                pending = []
-            }
         }
-        if source.isEmpty { output = lines.last == "" ? Array(lines.dropLast()) : lines }
-        let tail = source.isEmpty ? [""] : pending + lines[cursor...]
-        func append(_ items: [SequenceEntry], parent: SequenceEntry?, depth: Int) {
-            var restore = false
+
+        func append(_ items: [SequenceEntry], indent: String) {
             for item in items {
-                if restore && !item.isGroup {
-                    output.append(parent?.line(depth: depth - 1, reference: true) ?? "@")
-                }
                 output += notes.removeValue(forKey: item.id) ?? []
-                let line = item.line(depth: depth)
-                if let original = declarations[item.id], original.canonical == line {
-                    output.append(original.raw)
+                let declaration = item.declaration
+                if let old = declarations[item.id], old.declaration == declaration {
+                    let raw = lines[old.index].drop(while: { $0 == " " || $0 == "\t" })
+                    output.append(indent + raw)
                 } else {
-                    output.append(line)
+                    output.append(indent + declaration)
                 }
-                if item.isGroup { append(item.children, parent: item, depth: depth + 1) }
-                restore = item.isGroup
+                if item.isGroup { append(item.children, indent: indent + indentUnit) }
             }
         }
-        append(entries, parent: nil, depth: 1)
+        append(entries, indent: "")
         for line in source {
-            if let id = originals[line.path]?.id, let orphaned = notes.removeValue(forKey: id) {
+            if let orphaned = notes[line.id] {
                 output += orphaned.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             }
         }
-        output += tail
+        output += source.isEmpty ? [""] : Array(lines[cursor...])
         return output
     }
 

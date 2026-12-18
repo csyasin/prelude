@@ -14,52 +14,44 @@ App 图标与菜单栏图标使用同一套 Prelude 飞燕标志。
 
 用 **⌘,** 打开偏好设置，切换到「按键序列」。左侧是当前层级的按键，右侧编辑选中项。
 
-- 点「添加」新建分组或指令。名称前的文件夹表示分组，闪电表示指令。点名称可直接修改。点键帽后按下目标键，支持空格键，按 Esc 取消录入。
+- 点「添加」新建分组或指令。名称前的文件夹表示分组，闪电表示指令。点名称可直接修改。点键帽后按下目标键，支持空格键和 @ 等符号，按 Esc 取消录入。
 - 点名称左侧的大图标可浏览本机的 SF Symbols，输入部分或完整符号名即可搜索。可选预设颜色或填写十六进制颜色。搜索框和颜色值旁的「重置」分别恢复默认图标和默认颜色。
 - 点分组右侧箭头进入下一层，也可直接点右侧的子项。点顶部路径中的 Leader 返回根层，点分组名返回对应层级。拖动左侧三条横线调整同级顺序，移动分组时会带上全部子项。
 - 指令使用单行 zsh 脚本。点「点击测试」会立即执行输入框中的脚本，即使修改尚未同步。预览模式下禁用测试。右键点名称前的闪电可将指令转为分组，确认后原指令会成为同键子项。
 
 停止编辑约半秒后，Prelude 会校验并自动写入当前使用的 `preluderc`。空分组、重复按键或未填写完的指令会留在内存草稿中，补全后一起保存。退出应用前请确认底部显示「已同步到 preluderc」。
 
-外部编辑保存后，列表会自动刷新。若同时有未保存的草稿，同步会暂停，避免覆盖外部修改。可先复制需要保留的内容，再点「放弃修改」重新载入。调整顺序或层级可能会重排分组声明和上下文切换行。
+外部编辑保存后，列表会自动刷新。若同时有未保存的草稿，同步会暂停，避免覆盖外部修改。可先复制需要保留的内容，再点「放弃修改」重新载入。拖动排序时，分组及其子项会一起移动，原有的缩进风格会保留。
 
 ## preluderc 语法
 
+用缩进表示层级。每行先写按键和名称，分组下方缩进写子项，指令在名称后加 `:` 和脚本。
+
 ```text
-# Applications
-@ a - 应用
+# 应用
+a 应用
+    s Safari : open -b com.apple.Safari
+    t 终端 : open -b com.apple.Terminal
+    @ 邮件 : open -a Mail
+    f 访达 : open -a Finder
 
-s - Safari : open -b com.apple.Safari
-t - 终端 : open -b com.apple.Terminal
-f - 访达 : open -b com.apple.finder
-n - 备忘录 : open -b com.apple.Notes
+s 系统
+    c 截屏
+        a 截取全屏 : screencapture -x "$HOME/Desktop/screen.png"
+        s 选择区域 : screencapture -i "$HOME/Desktop/selection.png"
+    p 系统设置 : open -b com.apple.systempreferences
 
-@ g - 前往
-
-h - GitHub : open https://github.com
-d - 下载 : open "$HOME/Downloads"
-c - 编辑配置 : open -t "$HOME/.config/prelude/preluderc"
-
-@ s - 系统
-
-p - 系统设置 : open -b com.apple.systempreferences
-
-@@ c - 截屏
-
-a - 截取全屏 : screencapture -x "$HOME/Desktop/screen.png"
-s - 选择区域 : screencapture -i "$HOME/Desktop/selection.png"
+<space> 下载 : open "$HOME/Downloads"
 ```
 
-- `@ key - 名称` 声明一级分组，`@@` 声明二级，`@@@` 声明三级，以此类推。
-- `key - 名称 : shell` 定义动作，挂到当前分组下。分隔符前后按示例加空格；名称可含空格或连字符，动作名称不能含冒号。
-- `@` 数量**设置当前层级**。切换到较浅层级时，清除更深层上下文；不能跳过尚未存在的父层级。
-- `@ s` 切回已声明的一级 s 分组；`@@ c` 切回当前一级分组下的 c。引用不重复创建节点，也不改变原有顺序。
-- 单独的 `@` 回到根上下文。文件开头、首个分组之前也可直接定义根动作。
-- 空行忽略。以 `#` 开头的整行是配置注释，允许前置空格。不要在分组行尾追加注释。
-- 冒号后的脚本原样保留，包括 URL、引号、`#`、反斜杠和后续冒号。图标识别不会改写或执行脚本。
-- 按键为单个小写英文字母、数字或 ASCII 符号，`@`、`#` 为保留符号。同级按键不能重复，分组不能为空。
-- 空格键写作 `<space>`，例如 `<space> - 终端 : open -a Ghostty`；也可用 `@ <space> - 常用` 声明分组、用 `@ <space>` 切回。界面显示为 `Space`。
-- 单行定义一段脚本。需要多行逻辑时，调用自己的 `.sh` 文件；也可使用 shell 的 `$'...\n...'` 字符串。加载配置不会运行脚本。
+这里 `s → c → a` 截取全屏。`p` 与 `c` 对齐，因此按 `s → p` 打开系统设置。最后一行顶格，激活后直接按空格就能打开下载目录。
+
+- 每级缩进 **4 个空格**或 **1 个 Tab**，同一文件统一使用一种。只能在分组下增加一级缩进，减少缩进可直接返回任意上层。分组不能为空。
+- 按键可以是单个小写英文字母、数字或 ASCII 符号（包括 `@`）。仅 `#` 保留给注释。同级按键不能重复。
+- 空格键写作 `<space>`（␣），可用于分组或指令。Tab 可用于行首缩进，不能绑定为序列按键。
+- 按键与名称之间用空格分隔。名称可含空格和连字符，不能含英文冒号。按键之后的第一个英文冒号分隔名称和脚本。
+- 脚本占一行。冒号后可加一个排版空格，之后的内容原样保留，包括 URL、引号、`#`、反斜杠和后续冒号。多行逻辑可调用 `.sh` 文件。加载配置不会执行脚本。
+- 空行和以 `#` 开头的整行注释不影响层级。注释可以缩进，请单独写一行。
 
 ### 灵动岛和 HUD 的图标与颜色
 
@@ -68,33 +60,20 @@ s - 选择区域 : screencapture -i "$HOME/Desktop/selection.png"
 菜单项左侧显示图标，右侧显示按键，分组名称旁显示下一层的选项数。在动作或分组名称后加一个空格和方括号，可填写 SF Symbols 名称、十六进制颜色，或两者都填。动作的方括号写在分隔冒号前。
 
 ```text
-@ a - 应用 [square.grid.2x2.fill #32ADE6]
-f - Finder : open -b com.apple.finder
-s - Safari [#58A6FF] : open -a Safari
+a 应用 [square.grid.2x2.fill #32ADE6]
+    f Finder : open -b com.apple.finder
+    s Safari [#58A6FF] : open -a Safari
 
-@ g - 前往 [folder.fill]
-d - 下载 [arrow.down.circle.fill] : open "$HOME/Downloads"
-c - 编辑配置 [#FA0] : open -t "$HOME/.config/prelude/preluderc"
-h - GitHub [globe #BF5AF2] : open https://github.com
+g 前往 [folder.fill]
+    d 下载 [arrow.down.circle.fill] : open "$HOME/Downloads"
+    c 编辑配置 [#FA0] : open -t "$HOME/.config/prelude/preluderc"
+    h GitHub [globe #BF5AF2] : open https://github.com
 ```
 
 - 颜色支持 `#RRGGBB` 和 `#RGB`，不区分大小写。省略或重置时，符号从调色板中随机取色。同一按键路径在本次运行期间的颜色保持一致，设置页、灵动岛和 HUD 共用该颜色。
 - 手动指定的有效符号优先。没有指定或当前系统不支持该符号时，Prelude 尝试读取本机应用图标，找不到则给动作显示闪电、给分组显示文件夹。
 - 自动识别简单的 `open -b`、`open -a`、直接打开本地 `.app` 路径和 `open -g "lunera://open"` 这样的应用启动链接。网页、指向具体功能的深链接及复杂脚本按普通动作处理。
 - 应用图标保留原色。只指定颜色时，该颜色用于应用图标的底色。灵动岛和 HUD 共用这些图标设置。
-
-### 从子分组返回
-
-```text
-@ s - 系统
-@@ c - 截屏
-a - 截取全屏 : screencapture -x "$HOME/Desktop/screen.png"
-
-@ s
-p - 系统设置 : open -b com.apple.systempreferences
-```
-
-这里 `p` 属于 `s`，不属于 `s → c`。
 
 ### 激活键
 
@@ -110,16 +89,11 @@ p - 系统设置 : open -b com.apple.systempreferences
 
 ## 迁移
 
-本次升级将旧配置转换为 preluderc，保留原按键、名称、动作和顺序，编辑配置动作改为新路径。旧 TOML 保存为同目录带时间戳的备份，不再加载。不要在 shell 中粘贴 Markdown 链接，应写 `open https://github.com`。
-
-如需转换其他旧的 0.2 TOML，使用 Python 3.11+：
+当前版本只读取缩进式 `preluderc`。升级时请把旧分组的子项集中放到分组下方，按层级缩进，去掉分组前的 `@` 和按键与名称之间的 ` - `，删除用于切回上层的引用行。保留脚本中的所有符号。可以用以下命令检查配置，检查过程不会执行脚本。
 
 ```sh
-python3 scripts/migrate_to_preluderc.py /path/old.toml /path/preluderc
-./dist/Prelude.app/Contents/MacOS/Prelude --check-config /path/preluderc
+./dist/Prelude.app/Contents/MacOS/Prelude --check-config "$HOME/.config/prelude/preluderc"
 ```
-
-转换器不覆盖已存在的目标，不执行脚本。旧多行脚本通过 zsh 字符串包装，保留换行语义。含 DSL 保留按键或名称分隔符的旧节点会要求手动处理，不会静默丢弃。
 
 ## URL 通知
 

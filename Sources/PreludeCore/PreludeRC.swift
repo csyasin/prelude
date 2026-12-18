@@ -1,6 +1,6 @@
 import Foundation
 
-/// Line-oriented, contextual DSL. Shell text is opaque after the action separator.
+/// Indentation defines the tree. Shell text is opaque after the action separator.
 enum PreludeRC {
     private final class Draft {
         let key: String
@@ -12,10 +12,12 @@ enum PreludeRC {
             self.key = key; self.name = name; self.line = line; self.script = script
         }
     }
-    // Editors also need the source locations of repeated group references.
-    static func parse(_ text: String, onLine: ((Int, [String], Bool) -> Void)? = nil) throws -> [KeyNode] {
+    static let defaultIndent = "    "
+
+    static func parse(_ text: String, onLine: ((Int, [String]) -> Void)? = nil) throws -> [KeyNode] {
         let root = Draft(key: "", name: "root", line: 1)
-        var context: [Draft] = []
+        var parents = [root]
+        var indentUnit: String?
         func failure(_ line: Int, _ message: String) -> ConfigError { ConfigError("第 \(line) 行：\(message)") }
         func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespaces) }
         // Only a space-separated suffix of the title can describe an icon.
@@ -44,17 +46,6 @@ enum PreludeRC {
             }
             return (label, parts.first.map(String.init), color)
         }
-        func keyAndRest(_ source: String, line: Int) throws -> (String, String) {
-            guard let first = source.first else { throw failure(line, "缺少按键。") }
-            let isSpace = source.hasPrefix("<space>")
-            let key = isSpace ? " " : String(first)
-            guard isSpace || (key == key.lowercased() && key.unicodeScalars.allSatisfy({ (33...126).contains(Int($0.value)) }) && key != "@" && key != "#") else {
-                throw failure(line, "按键须为一个小写字母、数字或 ASCII 符号，或 <space>；@ 和 # 为保留符号。")
-            }
-            let remainder = String(source.dropFirst(isSpace ? 7 : 1))
-            guard remainder.isEmpty || remainder.first?.isWhitespace == true else { throw failure(line, "按键后需要空格。") }
-            return (key, String(remainder.drop(while: { $0 == " " || $0 == "\t" })))
-        }
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         for (index, raw) in normalized.components(separatedBy: "\n").enumerated() {
             let line = index + 1
@@ -64,54 +55,53 @@ enum PreludeRC {
             if content.hasPrefix("!leader") {
                 throw failure(line, "激活快捷键请在 Prelude 偏好设置中管理；preluderc 只配置按键序列。")
             }
-            if content.hasPrefix("@") {
-                let depth = content.prefix(while: { $0 == "@" }).count
-                let rest = trim(String(content.dropFirst(depth)))
-                if depth == 1 && rest.isEmpty {
-                    context = []
-                    onLine?(index, [], false)
-                    continue
+            let indent = source[..<content.startIndex]
+            if !indent.isEmpty {
+                let unit = indent.first == "\t" ? "\t" : defaultIndent
+                guard (indentUnit == nil || indentUnit == unit),
+                      indent.allSatisfy({ $0 == indent.first }),
+                      indent.count.isMultiple(of: unit.count) else {
+                    throw failure(line, "每级缩进 4 个空格或 1 个 Tab，全文请统一使用一种方式。")
                 }
-                guard depth <= context.count + 1 else { throw failure(line, "分组层级不能跳级；缺少第 \(depth - 1) 层上下文。") }
-                let (key, suffix) = try keyAndRest(rest, line: line)
-                let parent = depth == 1 ? root : context[depth - 2]
-                let name: String?
-                if suffix.isEmpty { name = nil }
-                else {
-                    guard suffix.hasPrefix("- ") else { throw failure(line, "分组格式：@ 按键 - 名称；切回已有分组可写 @ 按键。") }
-                    let value = trim(String(suffix.dropFirst(2)))
-                    guard !value.isEmpty else { throw failure(line, "分组名称不能为空。") }
-                    name = value
-                }
-                let group: Draft
-                if let existing = parent.children.first(where: { $0.key == key }) {
-                    guard existing.script == nil else { throw failure(line, "按键 \(key == " " ? "<space>" : key) 已被动作占用。") }
-                    guard name == nil || name == existing.name else { throw failure(line, "同级分组按键 \(key == " " ? "<space>" : key) 已定义为“\(existing.name)”。") }
-                    group = existing
-                } else {
-                    guard let name else { throw failure(line, "分组 \(key == " " ? "<space>" : key) 尚未声明，请先写名称。") }
-                    group = Draft(key: key, name: name, line: line)
-                    parent.children.append(group)
-                }
-                context = Array(context.prefix(depth - 1)) + [group]
-                onLine?(index, context.map(\.key), name != nil)
-                continue
+                indentUnit = unit
             }
-            let (key, suffix) = try keyAndRest(String(content), line: line)
-            guard suffix.hasPrefix("- "), let separator = suffix.dropFirst(2).firstIndex(of: ":") else { throw failure(line, "动作格式：按键 - 名称 : shell 脚本。") }
-            let name = trim(String(suffix[suffix.index(suffix.startIndex, offsetBy: 2)..<separator]))
-            // Remove only one optional formatting space. Preserve all shell quotes, #, URLs,
-            // colons, backslashes and trailing spaces. Never tokenize or execute on load.
-            var script = String(suffix[suffix.index(after: separator)...])
-            if script.first == " " { script.removeFirst() }
-            guard !name.isEmpty, !trim(script).isEmpty else { throw failure(line, "动作名称和脚本不能为空。") }
-            let parent = context.last ?? root
-            guard !parent.children.contains(where: { $0.key == key }) else { throw failure(line, "当前分组的按键 \(key == " " ? "<space>" : key) 重复。") }
-            parent.children.append(Draft(key: key, name: name, line: line, script: script))
-            onLine?(index, context.map(\.key) + [key], true)
+            let depth = indent.count / (indentUnit ?? defaultIndent).count
+            guard depth < parents.count else {
+                throw failure(line, "缩进不能跳级，只有分组下可以添加子项。")
+            }
+            parents.removeSubrange((depth + 1)...)
+            let parent = parents[depth]
+            let token = content.prefix { $0 != " " && $0 != "\t" }
+            guard let key = SequenceKey.parse(String(token)) else {
+                throw failure(line, "按键须为单个小写字母、数字、ASCII 符号（# 除外）或 <space>。按键后需要空格。")
+            }
+            let suffix = String(content[token.endIndex...].drop(while: { $0 == " " || $0 == "\t" }))
+            guard !suffix.hasPrefix("- ") else {
+                throw failure(line, "按键和名称之间只需空格，请移除旧的分隔符 -。")
+            }
+            guard !parent.children.contains(where: { $0.key == key }) else {
+                throw failure(line, "同级按键 \(token) 重复。")
+            }
+
+            // Split after the key so ':' itself can still be bound. Only consume
+            // one formatting space after the delimiter; shell text is opaque.
+            let separator = suffix.firstIndex(of: ":")
+            let name = trim(String(suffix[..<(separator ?? suffix.endIndex)]))
+            guard !name.isEmpty else { throw failure(line, "请填写分组或指令名称。") }
+            var script: String?
+            if let separator {
+                var action = suffix[suffix.index(after: separator)...]
+                if action.first == " " { action = action.dropFirst() }
+                guard !trim(String(action)).isEmpty else { throw failure(line, "冒号后需要填写脚本。") }
+                script = String(action)
+            }
+            let node = Draft(key: key, name: name, line: line, script: script)
+            parent.children.append(node)
+            if script == nil { parents.append(node) }
         }
         func freeze(_ node: Draft, prefix: [String]) throws -> KeyNode {
             let path = prefix + [node.key]
+            onLine?(node.line - 1, path)
             let display = try title(node)
             let binding = node.script.map { Binding(sequence: path, label: display.label, action: $0) }
             guard binding != nil || !node.children.isEmpty else { throw failure(node.line, "分组“\(display.label)”没有动作。") }

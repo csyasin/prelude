@@ -1,6 +1,28 @@
 import SwiftUI
 import PreludeCore
 
+struct KeycapLabel: View {
+    let label: String
+    var compact = false
+
+    var body: some View {
+        switch label {
+        case SequenceKey.spaceSymbol:
+            symbol("space").accessibilityLabel("空格键")
+        case Leader.tabSymbol:
+            symbol("arrow.right.to.line").accessibilityLabel("Tab 键")
+        default:
+            Text(label)
+        }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .resizable().scaledToFit()
+            .frame(width: compact ? 12 : 15, height: compact ? 10 : 12)
+    }
+}
+
 struct RoundedKeycap: ViewModifier {
     var highlighted = false
     var outlined = false
@@ -48,12 +70,12 @@ private struct KeyOptionRow: View {
                     .padding(.leading, 7)
             }
             Spacer(minLength: 14)
-            if roundedKeys || node.key == " " {
-                Text(node.keyDisplay)
+            if roundedKeys {
+                KeycapLabel(label: node.keyDisplay)
                     .foregroundStyle(.white.opacity(0.88))
                     .modifier(RoundedKeycap())
             } else {
-                Text(node.keyDisplay)
+                KeycapLabel(label: node.keyDisplay)
                     .font(.system(size: 15, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.88))
                     .frame(width: IslandMenuLayout.keyWidth, height: 26)

@@ -20,14 +20,23 @@ struct Leader: Equatable {
         modifierKeys.filter { flags.contains($0.flag) }.map(\.name)
     }
 
+    static let tabSymbol = "⇥"
+
     var keyDisplay: String {
-        ["space": "Space", "return": "↩", "tab": "⇥", "backspace": "⌫", "escape": "Esc",
+        ["space": SequenceKey.spaceSymbol, "return": "↩", "tab": Leader.tabSymbol, "backspace": "⌫", "escape": "Esc",
          "up": "↑", "down": "↓", "left": "←", "right": "→"][key] ?? key.uppercased()
     }
 
-    var display: String {
+    private var modifierDisplay: String {
         Self.modifierKeys.filter { modifiers.contains($0.name) }.map(\.symbol).joined()
-            + (key == "space" ? " Space" : key.uppercased())
+    }
+
+    var display: String {
+        modifierDisplay + (key == "space" || key == "tab" ? keyDisplay : key.uppercased())
+    }
+
+    var accessibilityDisplay: String {
+        modifierDisplay + (["space": " 空格键", "tab": " Tab 键"][key] ?? key.uppercased())
     }
 
     var isFunctionKey: Bool { (1...20).contains { key == "f\($0)" } }

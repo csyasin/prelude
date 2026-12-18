@@ -4,14 +4,12 @@ import XCTest
 final class IslandIconTests: XCTestCase {
     func testOptionalIconAndColorOnGroupsAndActions() throws {
         let config = try Configuration.parse("""
-        @ s - System [gearshape.fill #12aBcD]
-        e - Empty Trash [trash.fill] : echo '#FFCC00: text [test]'\u{20}\u{20}
-        @@ b - Brightness [#fa0]
-        1 - 10% : true
-        @ s
-        l - Lock Screen [#FF5533] : true
-        @@ b
-        2 - 20% [sun.min.fill #0Cf] : true
+        s System [gearshape.fill #12aBcD]
+            e Empty Trash [trash.fill] : echo '#FFCC00: text [test]'\u{20}\u{20}
+            b Brightness [#fa0]
+                1 10% : true
+                2 20% [sun.min.fill #0Cf] : true
+            l Lock Screen [#FF5533] : true
         """)
         let system = try XCTUnwrap(config.nodesByPath[["s"]])
         XCTAssertEqual(system.label, "System")
@@ -32,7 +30,7 @@ final class IslandIconTests: XCTestCase {
 
     func testInvalidMetadataReportsLine() {
         for suffix in ["[]", "[#12]", "[#ff008g]", "[trash.fill red]", "[bolt #12345]", "[#fff #abc]"] {
-            XCTAssertThrowsError(try Configuration.parse("# test\na - Action \(suffix) : true")) {
+            XCTAssertThrowsError(try Configuration.parse("# test\na Action \(suffix) : true")) {
                 XCTAssertTrue($0.localizedDescription.contains("第 2 行"))
             }
         }

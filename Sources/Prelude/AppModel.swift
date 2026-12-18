@@ -277,6 +277,7 @@ final class AppModel: ObservableObject {
             $0.union(["command": NSEvent.ModifierFlags.command, "control": .control, "option": .option, "shift": .shift][$1] ?? [])
         }
         guard modifiers.subtracting(allowed).isEmpty else { return }
+        guard UInt32(event.keyCode) != KeyNames.codes["tab"] else { return }
         // charactersIgnoringModifiers avoids depending on an input method composition session.
         guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1 else { return }
         press(key)

@@ -75,7 +75,7 @@ struct SequenceInspector: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(ancestors) { group in
-                                Text(group.keyLabel).modifier(RoundedKeycap(outlined: true))
+                                KeycapLabel(label: group.keyLabel).modifier(RoundedKeycap(outlined: true))
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                             }
                             keyButton.id(item.id)
@@ -86,7 +86,7 @@ struct SequenceInspector: View {
                     }
                 }
                 if invalidKey {
-                    Text("请输入单个字母、数字、空格或符号，@ 和 # 除外。")
+                    Text("请按字母、数字、空格或符号键（# 除外）。")
                         .foregroundStyle(.orange).font(.caption)
                 }
             }
@@ -141,7 +141,7 @@ struct SequenceInspector: View {
                                           resolver: iconResolver, size: 26)
                             Text(child.displayName).lineLimit(1)
                             Spacer()
-                            Text(child.keyLabel).modifier(RoundedKeycap())
+                            KeycapLabel(label: child.keyLabel).modifier(RoundedKeycap())
                         }
                         .frame(height: 42).contentShape(Rectangle())
                     }
@@ -164,13 +164,13 @@ struct SequenceInspector: View {
             keyFocused = recording
             invalidKey = false
         } label: {
-            Text(recording ? "请按键…" : item.key.isEmpty ? "录入按键" : item.keyLabel)
+            KeycapLabel(label: recording ? "请按键…" : item.key.isEmpty ? "录入按键" : item.keyLabel)
                 .modifier(RoundedKeycap(highlighted: true, outlined: true))
         }
         .buttonStyle(.plain)
         .help("点击录入按键")
         .focusable().focused($keyFocused).focusEffectDisabled()
-        .accessibilityLabel("录入按键").accessibilityValue(item.keyLabel)
+        .accessibilityLabel("录入按键").accessibilityValue(item.keyAccessibilityLabel)
         .onChange(of: keyFocused) { _, focused in if !focused { recording = false } }
         .onKeyPress { press in
             guard recording else { return .ignored }
@@ -179,10 +179,14 @@ struct SequenceInspector: View {
                 invalidKey = false
                 return .handled
             }
+            if press.key == .tab {
+                recording = false
+                invalidKey = false
+                return .ignored
+            }
             let key = press.characters.lowercased()
             guard press.modifiers.intersection([.command, .control, .option]).isEmpty,
-                  key.utf8.count == 1, let byte = key.utf8.first, (32...126).contains(byte),
-                  key != "@", key != "#" else { invalidKey = true; return .handled }
+                  SequenceKey.isValid(key) else { invalidKey = true; return .handled }
             item.key = key
             recording = false
             invalidKey = false

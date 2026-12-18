@@ -3,7 +3,7 @@ import XCTest
 
 final class IslandMenuLayoutTests: XCTestCase {
     private func layout(_ count: Int, label: String = "10%", cap: CGFloat = 648) throws -> IslandMenuLayout {
-        let source = "abcdefghijk".prefix(count).map { "\($0) - \(label) : true" }.joined(separator: "\n")
+        let source = "abcdefghijk".prefix(count).map { "\($0) \(label) : true" }.joined(separator: "\n")
         return IslandMenuLayout(options: try Configuration.parse(source).tree,
                                 notchWidth: 184, maximumWidth: cap)
     }
@@ -32,11 +32,10 @@ final class IslandMenuLayoutTests: XCTestCase {
         XCTAssertEqual(2 * (root.sideWidth + IslandMenuLayout.sideInset) + root.centerGap, root.width)
     }
 
-    func testSpaceKeycapGetsRoomForItsFullLabel() throws {
-        let space = try Configuration.parse("<space> - Clipboard History : true").tree
-        let letter = try Configuration.parse("c - Clipboard History : true").tree
-        XCTAssertGreaterThan(IslandMenuLayout.preferredColumnWidth(space),
-                             IslandMenuLayout.preferredColumnWidth(letter))
+    func testSpaceKeycapUsesTheSameWidthAsLetters() throws {
+        let space = try Configuration.parse("<space> Clipboard History : true").tree
+        let letter = try Configuration.parse("c Clipboard History : true").tree
+        XCTAssertEqual(IslandMenuLayout.preferredColumnWidth(space), IslandMenuLayout.preferredColumnWidth(letter))
     }
 
     func testSymmetricWingsFitRouteAndKeepLastGroupWhenCapped() {
