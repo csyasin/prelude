@@ -34,12 +34,12 @@ public struct Binding: Equatable, Sendable {
 public struct Configuration {
     public let tree: [KeyNode]
     public let bindings: [Binding]
-    public let map: MindMap
     public let nodesByPath: [[String]: KeyNode]
     public static func parse(_ text: String) throws -> Configuration {
         let tree = try PreludeRC.parse(text)
         let flat = tree.flatMap(\.flattened)
-        return Configuration(tree: tree, bindings: flat.compactMap(\.binding), map: MindMap(tree: tree), nodesByPath: Dictionary(uniqueKeysWithValues: flat.map { ($0.path, $0) }))
+        return Configuration(tree: tree, bindings: flat.compactMap(\.binding),
+                             nodesByPath: Dictionary(uniqueKeysWithValues: flat.map { ($0.path, $0) }))
     }
 }
 public struct KeyNode: Identifiable {
@@ -59,7 +59,7 @@ public struct KeyNode: Identifiable {
     public var flattened: [KeyNode] { [self] + children.flatMap(\.flattened) }
 }
 
-/// Default colors are stable for a full key sequence during this process only.
+/// Default colors are stable for the same key sequence across app launches.
 /// They are display values and must never be written back as explicit colors.
 public struct IconTint: Equatable {
     private static let palette = ["FF5775", "FF9D42", "FFD351", "56DB90", "33D9C2",
@@ -69,8 +69,17 @@ public struct IconTint: Equatable {
 
     init(path: [String], colorHex: String?) {
         isCustom = colorHex != nil
-        let hash = UInt(bitPattern: KeyNode.identifier(for: path).hashValue)
-        hex = colorHex ?? Self.palette[Int(hash % UInt(Self.palette.count))]
+        if let colorHex {
+            hex = colorHex
+            return
+        }
+        // FNV-1a uses a fixed seed, unlike Swift's per-process hashValue.
+        let hash = KeyNode.identifier(for: path).utf8.reduce(UInt64(0xcbf29ce484222325)) {
+            ($0 ^ UInt64($1)) &* 0x100000001b3
+        }
+        // Mix in higher bits before reducing short, similar paths to nine colors.
+        let mixed = hash ^ (hash >> 16)
+        hex = Self.palette[Int(mixed % UInt64(Self.palette.count))]
     }
 }
 
@@ -86,67 +95,5 @@ public struct Navigator {
         path = next
         if let binding = node.binding { return .action(binding) }
         return .branch
-    }
-}
-
-/// Stable geometry is computed on configuration load, never per keystroke.
-public struct MindMap {
-    public struct Item: Identifiable {
-        public let node: KeyNode
-        public let x: Double
-        public let y: Double
-        public var id: String { node.id }
-    }
-    public struct Edge: Identifiable, Sendable {
-        public let parent: String?
-        public let child: String
-        public let path: [String]
-        public let x1: Double
-        public let y1: Double
-        public let x2: Double
-        public let y2: Double
-        public var id: String { child }
-    }
-    public let items: [Item]
-    public let edges: [Edge]
-    public let branches: [BranchRouting]
-    public let width: Double
-    public let height: Double
-    public let rootY: Double
-    public static let nodeWidth: Double = 174
-    public static let column: Double = 264
-    public init(tree: [KeyNode]) {
-        var items: [Item] = []
-        var edges: [Edge] = []
-        var cursor: Double = 32
-        func center(_ children: [Item]) -> Double {
-            guard !children.isEmpty else { return 32 }
-            let mid = children.count / 2
-            return children.count.isMultiple(of: 2) ? (children[mid - 1].y + children[mid].y) / 2 : children[mid].y
-        }
-        func visit(_ node: KeyNode) -> Item {
-            let children = node.children.map(visit)
-            let y: Double
-            if !children.isEmpty { y = center(children) }
-            else { y = cursor; cursor += 54 }
-            let item = Item(node: node, x: Double(node.path.count) * Self.column, y: y)
-            items.append(item)
-            for child in children {
-                edges.append(Edge(parent: node.id, child: child.id, path: child.node.path, x1: item.x + Self.nodeWidth, y1: y, x2: child.x, y2: child.y))
-            }
-            return item
-        }
-        var roots: [Item] = []
-        for node in tree { roots.append(visit(node)); cursor += 22 }
-        let rootY = center(roots)
-        for root in roots {
-            edges.append(Edge(parent: nil, child: root.id, path: root.node.path, x1: Self.nodeWidth, y1: rootY, x2: root.x, y2: root.y))
-        }
-        self.items = items; self.edges = edges; self.rootY = rootY
-        // Keep branch order deterministic, independent of Dictionary iteration order.
-        let groups = Dictionary(grouping: edges, by: { $0.parent ?? "" })
-        self.branches = groups.keys.sorted().map { BranchRouting(edges: groups[$0]!) }
-        self.width = (items.map(\.x).max() ?? 0) + Self.nodeWidth + 24
-        self.height = max(180, cursor + 6)
     }
 }

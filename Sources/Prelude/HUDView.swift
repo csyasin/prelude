@@ -72,41 +72,32 @@ struct HUDView: View {
 
     private func navigationPanel(_ menu: HUDMenuLayout) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        // Keep the shell in place while the path and its rows fade together.
-        return ZStack(alignment: .bottomTrailing) {
-            menuContent(menu)
-                .id(model.path)
-                .transition(reduceMotion ? .identity : .asymmetric(
-                    insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.055)),
-                    removal: .opacity.animation(.easeOut(duration: 0.055))
-                ))
-        }
-        .clipShape(shape)
-        .background {
-            shape.fill(.black)
-                .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                .shadow(color: .black.opacity(0.28), radius: 14, y: 5)
-        }
-    }
-
-    private func menuContent(_ menu: HUDMenuLayout) -> some View {
-        VStack(spacing: HUDMenuLayout.spacing) {
+        return VStack(spacing: HUDMenuLayout.spacing) {
             HStack(spacing: 16) {
                 MenuWordmark().fixedSize()
                 MenuBreadcrumbs(route: menu.breadcrumbs)
+                    .modifier(MenuLevelTransition(model))
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .clipped()
             }
             .frame(height: HUDMenuLayout.headerHeight)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((["Prelude"] + model.routeLabels).joined(separator: "，"))
 
             KeyOptionGrid(columns: menu.columns, icons: model.islandIcons, roundedKeys: true)
+                .modifier(MenuLevelTransition(model))
         }
         .padding(.horizontal, HUDMenuLayout.inset)
         .padding(.top, HUDMenuLayout.inset)
         .padding(.bottom, HUDMenuLayout.bottomInset)
         .frame(width: menu.width)
         .environment(\.colorScheme, .dark)
+        .clipShape(shape)
+        .background {
+            shape.fill(.black)
+                .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                .shadow(color: .black.opacity(0.28), radius: 14, y: 5)
+        }
     }
 
     private func open() {

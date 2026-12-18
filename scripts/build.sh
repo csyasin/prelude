@@ -33,8 +33,19 @@ if [[ ! "$APP_BUILD_NUMBER" =~ ^[1-9][0-9]*(\.(0|[1-9][0-9]*)){0,2}$ ]]; then
     echo "APP_BUILD_NUMBER must contain one to three integers, with a positive first integer." >&2
     exit 2
 fi
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
+MIN_MACOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Info.plist)"
+MACOS_SDK="$(xcrun --sdk macosx --show-sdk-version)"
+BUILD_INFO="$(xcrun vtool -show-build "$BIN_DIR/Prelude")"
+if [[ "$(awk '$1 == "minos" {print $2}' <<< "$BUILD_INFO")" != "$MIN_MACOS" ||
+      "$(awk '$1 == "sdk" {print $2}' <<< "$BUILD_INFO")" != "$MACOS_SDK" ]]; then
+    echo "Unexpected macOS build versions (expected minimum $MIN_MACOS, SDK $MACOS_SDK)" >&2
+    echo "$BUILD_INFO" >&2
+    exit 1
+fi
 APP_DIR="$PROJECT_DIR/dist/Prelude.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$APP_DIR/Contents/Frameworks"
 rm -f \
@@ -57,7 +68,7 @@ else
 fi
 # Compile the layered icon and its legacy ICNS together (Xcode 26+).
 xcrun actool "$PROJECT_DIR/Assets/Prelude.icon" \
-    --platform macosx --minimum-deployment-target 14.0 --app-icon Prelude \
+    --platform macosx --minimum-deployment-target "$MIN_MACOS" --app-icon Prelude \
     --output-partial-info-plist "$BIN_DIR/PreludeIcon.plist" \
     --compile "$APP_DIR/Contents/Resources" --output-format human-readable-text
 cp "$PROJECT_DIR/THIRD_PARTY_NOTICES.md" "$APP_DIR/Contents/Resources/THIRD_PARTY_NOTICES.md"

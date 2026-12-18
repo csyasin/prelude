@@ -9,7 +9,8 @@ struct PreferencesView: View {
     @StateObject private var launchAtLogin = LaunchAtLogin()
     @StateObject private var editor = SequenceEditor()
     @State private var editingSequences = false
-    @Namespace private var tabSelection
+    private let tabWidth: CGFloat = 106
+    private let tabSpacing: CGFloat = 3
     @AppStorage(EdgeLightPreference.enabledKey) private var edgeLightEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveringShortcut = false
@@ -48,12 +49,18 @@ struct PreferencesView: View {
     }
 
     @ViewBuilder private var tabs: some View {
-        let control = HStack(spacing: 3) {
+        let control = HStack(spacing: tabSpacing) {
             tab("通用", icon: "slider.horizontal.3", sequences: false)
             tab("按键序列", icon: "command", sequences: true)
         }
+        .background(alignment: .leading) {
+            Capsule().fill(Color.primary.opacity(0.13))
+                .frame(width: tabWidth)
+                .offset(x: editingSequences ? tabWidth + tabSpacing : 0)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: editingSequences)
+                .allowsHitTesting(false)
+        }
         .padding(4)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: editingSequences)
         if #available(macOS 26.0, *) {
             control.glassEffect(.regular.interactive(), in: Capsule())
         } else {
@@ -69,14 +76,8 @@ struct PreferencesView: View {
         } label: {
             Label(label, systemImage: icon)
                 .font(.system(size: 13, weight: .medium))
-                .frame(width: 106, height: 30)
+                .frame(width: tabWidth, height: 30)
                 .foregroundStyle(selected ? .primary : .secondary)
-                .background {
-                    if selected {
-                        Capsule().fill(Color.primary.opacity(0.13))
-                            .matchedGeometryEffect(id: "selection", in: tabSelection)
-                    }
-                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -89,49 +90,44 @@ struct PreferencesView: View {
                 sectionTitle("交互效果")
                 effectChoices
             }
-            setting("激活快捷键", icon: "keyboard", description: recorder.hint) {
-                shortcutControls
-            }
-            setting("呼吸灯", icon: "light.beacon.max", description: "在所有交互模式下显示屏幕边缘光") {
-                Toggle("显示呼吸灯", isOn: $edgeLightEnabled)
-                    .labelsHidden().toggleStyle(.switch)
-                    .accessibilityLabel("显示呼吸灯")
-            }
-            setting("开机自启", icon: "power", description: launchAtLogin.description) {
-                if launchAtLogin.requiresApproval {
-                    Button("打开系统设置") { launchAtLogin.openSystemSettings() }
-                        .controlSize(.small)
+            settingsCard("激活与反馈") {
+                settingsRow("激活快捷键", icon: "keyboard", detail: recorder.hint) {
+                    shortcutControls
                 }
-                Toggle("开机自启", isOn: Binding(
-                    get: { launchAtLogin.isOn },
-                    set: { enabled in
-                        do { try launchAtLogin.setEnabled(enabled) }
-                        catch { errorTitle = "无法设置开机自启"; errorMessage = error.localizedDescription }
-                    }
-                ))
-                .labelsHidden().toggleStyle(.switch)
-                .accessibilityLabel("开机自启")
+                Divider().padding(.leading, 44)
+                settingsRow("展开延迟", icon: "timer", detail: "停止输入后展开当前层级，设为 0 立即展开") {
+                    ExpansionDelayControl()
+                }
+                Divider().padding(.leading, 44)
+                settingsRow("呼吸灯", icon: "light.beacon.max", detail: "激活时立即点亮屏幕边缘，不受展开延迟影响") {
+                    Toggle("显示呼吸灯", isOn: $edgeLightEnabled)
+                        .labelsHidden().toggleStyle(.switch)
+                        .accessibilityLabel("显示呼吸灯")
+                }
             }
-            settingsCard("应用更新") {
-                HStack(spacing: 14) {
-                    rowIcon("arrow.triangle.2.circlepath")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(updater.versionDescription).font(.system(size: 13, weight: .medium))
-                        Text(updateStatus).font(.system(size: 11)).foregroundStyle(.secondary)
+            settingsCard("启动与更新") {
+                settingsRow("开机自启", icon: "power", detail: launchAtLogin.description) {
+                    if launchAtLogin.requiresApproval {
+                        Button("打开系统设置") { launchAtLogin.openSystemSettings() }
+                            .controlSize(.small)
                     }
-                    Spacer()
+                    Toggle("开机自启", isOn: Binding(
+                        get: { launchAtLogin.isOn },
+                        set: { enabled in
+                            do { try launchAtLogin.setEnabled(enabled) }
+                            catch { errorTitle = "无法设置开机自启"; errorMessage = error.localizedDescription }
+                        }
+                    ))
+                    .labelsHidden().toggleStyle(.switch)
+                    .accessibilityLabel("开机自启")
+                }
+                Divider().padding(.leading, 44)
+                settingsRow(updater.versionDescription, icon: "arrow.triangle.2.circlepath", detail: updateStatus) {
                     Button("检查更新…") { updater.checkForUpdates() }
                         .disabled(!updater.canCheckForUpdates)
                 }
-                Divider().padding(.leading, 46)
-                HStack(spacing: 14) {
-                    rowIcon("clock")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("自动检查更新").font(.system(size: 13, weight: .medium))
-                        Text("每天在后台检查，安装更新前会征求你的同意")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                Divider().padding(.leading, 44)
+                settingsRow("自动检查更新", icon: "clock", detail: "每天在后台检查，安装更新前会征求你的同意") {
                     Toggle("自动检查更新", isOn: Binding(
                         get: { updater.automaticallyChecksForUpdates },
                         set: { updater.setAutomaticallyChecksForUpdates($0) }
@@ -143,6 +139,19 @@ struct PreferencesView: View {
             }
         }
         .padding([.horizontal, .bottom], 30)
+    }
+
+    private func settingsRow<Controls: View>(_ title: String, icon: String, detail: String,
+                                             @ViewBuilder controls: () -> Controls) -> some View {
+        HStack(spacing: 14) {
+            rowIcon(icon)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            controls()
+        }
     }
 
     @ViewBuilder private var shortcutControls: some View {
@@ -214,19 +223,6 @@ struct PreferencesView: View {
         return content
             .modifier(RoundedKeycap(highlighted: highlighted, outlined: true))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: highlighted)
-    }
-
-    private func setting<Controls: View>(_ title: String, icon: String, description: String,
-                                         @ViewBuilder controls: () -> Controls) -> some View {
-        settingsCard(title) {
-            HStack(spacing: 14) {
-                rowIcon(icon)
-                Text(description).font(.system(size: 13, weight: .medium))
-                Spacer()
-                controls()
-            }
-            .frame(minHeight: 32)
-        }
     }
 
     private func settingsCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -315,7 +311,7 @@ struct PreferencesView: View {
                     miniatureRows
                 }
                 .padding(10).background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
-            } else if effect == .subtitles {
+            } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Capsule().fill(.white.opacity(0.35)).frame(width: 20, height: 3)
                     miniatureRows
@@ -328,6 +324,68 @@ struct PreferencesView: View {
         }
         .frame(height: 106)
         .accessibilityHidden(true)
+    }
+}
+
+private struct ExpansionDelayControl: View {
+    @AppStorage(AppModel.expansionDelayKey) private var delay = AppModel.defaultExpansionDelay
+    @State private var draft = ""
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            adjustButton(increasing: false)
+            TextField("展开延迟", text: $draft)
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .focusEffectDisabled()
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .frame(width: 44)
+                .focused($editing)
+                .accessibilityLabel("展开延迟（毫秒）")
+                .onAppear { draft = String(delay) }
+                .onChange(of: draft) { previous, value in
+                    guard !value.isEmpty else { return }
+                    guard value.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(value) else {
+                        draft = previous
+                        return
+                    }
+                    delay = number
+                }
+                .onChange(of: editing) { _, focused in
+                    if !focused { draft = String(delay) }
+                }
+                .onSubmit { editing = false }
+            Text("毫秒").font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.trailing, 6)
+            adjustButton(increasing: true)
+        }
+        .padding(3)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(editing ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: editing ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func adjustButton(increasing: Bool) -> some View {
+        let step = 50
+        return Button {
+            editing = false
+            let value = increasing ? delay + step : max(0, delay - step)
+            delay = value
+            draft = String(value)
+        } label: {
+            Image(systemName: increasing ? "plus" : "minus")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .disabled(increasing ? delay > Int.max - step : delay == 0)
+        .accessibilityLabel(increasing ? "增加 50 毫秒" : "减少 50 毫秒")
     }
 }
 

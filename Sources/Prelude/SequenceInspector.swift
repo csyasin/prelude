@@ -45,7 +45,7 @@ struct SequenceInspector: View {
                 .accessibilityLabel("选择图标和颜色")
                 .popover(isPresented: $choosingIcon) { SymbolChooser(item: $item, parentPath: parentPath) }
                 HStack(spacing: 8) {
-                    Image(systemName: item.isGroup ? "folder.fill" : "bolt.fill")
+                    Image(systemName: SequenceGlyph.defaultSymbol(isGroup: item.isGroup))
                         .symbolRenderingMode(.monochrome)
                         .fixedSize()
                         .accessibilityLabel(item.isGroup ? "分组" : "指令")
@@ -62,8 +62,10 @@ struct SequenceInspector: View {
                             if item.script.isEmpty { item.convertToGroup() }
                             else { confirmingGroup = true }
                         }
+                        .labelStyle(.titleAndIcon)
                     } else if item.children.isEmpty {
                         Button("转为指令", systemImage: "terminal") { item.isGroup = false }
+                            .labelStyle(.titleAndIcon)
                     }
                 }
                 Button(action: remove) { Image(systemName: "trash").frame(width: 28, height: 28) }

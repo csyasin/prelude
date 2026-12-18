@@ -131,11 +131,21 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(nav.path,["a"])
         nav.back(); nav.back(); XCTAssertTrue(nav.path.isEmpty)
     }
-    func testBundledRCAndMap() throws {
+    func testStableDefaultColorsByPath() throws {
+        // Pin values across test processes, including punctuation and nested Space.
+        let config = try Configuration.parse("a Apps\n    <space> Space : true\ns System\n    c Capture : true\n@ Mail : true\nx Custom [#ABC] : true")
+        XCTAssertEqual(config.nodesByPath[["a"]]?.iconTint.hex, "B692FF")
+        XCTAssertEqual(config.nodesByPath[["a", " "]]?.iconTint.hex, "56DB90")
+        XCTAssertEqual(config.nodesByPath[["s", "c"]]?.iconTint.hex, "51CCFF")
+        XCTAssertEqual(config.nodesByPath[["@"]]?.iconTint.hex, "FFD351")
+        XCTAssertEqual(config.nodesByPath[["x"]]?.iconTint.hex, "AABBCC")
+    }
+
+    func testBundledRCAndPathIndex() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let c = try Configuration.parse(String(contentsOf: root.appendingPathComponent("Sources/Prelude/Resources/preluderc"),encoding:.utf8))
         XCTAssertEqual(c.bindings.count,10)
-        XCTAssertEqual(c.map.items.count,14)
+        XCTAssertEqual(c.nodesByPath.count,14)
         XCTAssertEqual(c.bindings.first { $0.sequence == ["g","c"] }?.action,"open -t \"$HOME/.config/prelude/preluderc\"")
         XCTAssertTrue(c.bindings.allSatisfy { !$0.action.contains("...") })
     }

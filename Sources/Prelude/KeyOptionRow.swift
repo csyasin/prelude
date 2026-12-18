@@ -88,6 +88,31 @@ private struct KeyOptionRow: View {
     }
 }
 
+/// Only the incoming level moves. The outgoing level fades in place, even
+/// when a quick Backspace reverses an unfinished transition.
+struct MenuLevelTransition: ViewModifier {
+    let path: [String]
+    let direction: AppModel.NavigationDirection?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ model: AppModel) {
+        path = model.path
+        direction = model.navigationDirection
+    }
+
+    func body(content: Content) -> some View {
+        let animated = !reduceMotion && direction != nil
+        let offset: CGFloat = direction == .forward ? 10 : -10
+        content
+            .id(path)
+            .transition(animated ? .asymmetric(
+                insertion: .opacity.combined(with: .offset(x: offset)).animation(.easeOut(duration: 0.15).delay(0.035)),
+                removal: .opacity.animation(.easeOut(duration: 0.065))
+            ) : .identity)
+            .animation(animated ? .easeOut(duration: 0.18) : nil, value: path)
+    }
+}
+
 struct KeyOptionGrid: View {
     let columns: [[KeyNode]]
     let icons: [String: IslandIcon]

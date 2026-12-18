@@ -84,11 +84,6 @@ final class OverlayController {
             panel?.setFrame(screen.frame, display: false)
             return
         }
-        if model.interactionEffect == .invisible {
-            // Keep a transparent key window solely to consume navigation input.
-            panel?.setFrame(NSRect(x: screen.frame.minX, y: screen.frame.minY, width: 1, height: 1), display: false)
-            return
-        }
         let left = screen.auxiliaryTopLeftArea ?? .zero
         let right = screen.auxiliaryTopRightArea ?? .zero
         let notchGap = max(0, right.minX - left.maxX)
@@ -116,14 +111,22 @@ final class OverlayController {
             display: false
         )
     }
-    func show() {
+    func captureKeyboard() {
+        // A retracting panel may still be the app's key window after resignKey().
+        // Order it out before asking AppKit to give it focus again.
+        if panel?.isVisible == true {
+            panel?.orderOut(nil)
+            lightPanel?.orderOut(nil)
+        }
         prepare()
         guard let panel else { return }
-        // Opaque and key immediately: no entrance animation can swallow fast input.
-        panel.alphaValue = 1
+        panel.contentView?.isHidden = model.waitingForExpansion
         panel.acceptsNavigationFocus = true
         lightPanel?.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
+    }
+    func reveal() {
+        panel?.contentView?.isHidden = false
         model.beginPresentation()
     }
     func showNotification() {
@@ -131,8 +134,7 @@ final class OverlayController {
         if panel?.isVisible != true { prepare() }
         guard let panel else { return }
         releaseKeyboardFocus()
-        panel.alphaValue = 1
-        lightPanel?.orderFrontRegardless()
+        panel.contentView?.isHidden = false
         panel.orderFrontRegardless()
         model.beginPresentation()
     }
@@ -152,7 +154,7 @@ final class OverlayController {
 
     func hide() {
         releaseKeyboardFocus()
-        if model.interactionEffect == .invisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             lightPanel?.orderOut(nil)
             panel?.orderOut(nil)
         }
@@ -171,14 +173,14 @@ final class OverlayController {
 struct InteractionView: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        switch model.interactionEffect {
-        case .invisible: Color.clear.accessibilityHidden(true)
-        case .island: IslandView(model: model)
-        case .subtitles:
-            HUDView(model: model)
-                // A fresh activation must not crossfade from the last route.
-                // Keep this identity stable during navigation and completion.
-                .id(model.navigationSessionID)
+        // Mount the menu at the current path, without animating skipped groups.
+        if !model.waitingForExpansion {
+            switch model.interactionEffect {
+            case .island: IslandView(model: model)
+            case .subtitles:
+                HUDView(model: model)
+                    .id(model.navigationSessionID)
+            }
         }
     }
 }
@@ -200,10 +202,7 @@ private struct GlobalEdgeLightView: View {
             .opacity(visible ? 1 : 0)
             .accessibilityHidden(true)
             .onAppear { synchronize() }
-            .onChange(of: model.presentationID) { _, _ in synchronize() }
-            .onChange(of: model.active) { _, _ in synchronize() }
-            .onChange(of: enabled) { _, _ in synchronize() }
-            .onChange(of: model.completing) { _, _ in synchronize() }
+            .onChange(of: shouldShowLight) { _, _ in synchronize() }
             .onDisappear { stopTask?.cancel() }
     }
 

@@ -13,27 +13,27 @@ struct IslandScreenMetrics: Equatable {
 }
 
 enum InteractionEffect: String, CaseIterable, Identifiable {
-    case island, subtitles, invisible
+    case island, subtitles
     static let preferenceKey = "interactionEffect"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .island: "灵动岛"
         case .subtitles: "HUD"
-        case .invisible: "无形"
         }
     }
     var description: String {
         switch self {
         case .island: "从屏幕顶部展开"
         case .subtitles: "右下角悬浮面板"
-        case .invisible: "无提示，直接输入"
         }
     }
 }
 
 @MainActor
 final class AppModel: ObservableObject {
+    static let expansionDelayKey = "expansionDelayMilliseconds"
+    static let defaultExpansionDelay = 200
     @Published private(set) var interactionEffect = InteractionEffect(rawValue: UserDefaults.standard.string(forKey: InteractionEffect.preferenceKey) ?? "") ?? .island
     private(set) var iconResolver = IslandIcon.Resolver()
     private(set) var islandIcons: [String: IslandIcon] = [:]
@@ -43,7 +43,9 @@ final class AppModel: ObservableObject {
             islandIcons = config.map(iconResolver.resolve) ?? [:]
         }
     }
-    @Published var path: [String] = []
+    enum NavigationDirection { case forward, back }
+    private(set) var navigationDirection: NavigationDirection?
+    @Published private(set) var path: [String] = []
     var menuOptions: [KeyNode] {
         guard let config else { return [] }
         guard !path.isEmpty else { return config.tree }
@@ -58,7 +60,12 @@ final class AppModel: ObservableObject {
 
     @Published var configError: String?
     @Published var hotkeyError: String?
-    @Published var active = false
+    private enum Phase: Equatable { case idle, waiting(Duration), presented }
+    @Published private var phase = Phase.idle
+    private var expansionTask: Task<Void, Never>?
+    var active: Bool { phase != .idle }
+    var waitingForExpansion: Bool { active && !presented }
+    var presented: Bool { phase == .presented }
     @Published private(set) var toast: ToastRequest?
     var completing: Bool { toast != nil }
     @Published private(set) var heldNavigationKeys: Set<UInt16> = []
@@ -73,7 +80,7 @@ final class AppModel: ObservableObject {
     let runner: ActionRunner?
     var overlays: OverlayController!
     private var navigator = Navigator()
-    private var reloadTimer: Timer?
+    private var configWatcher: ConfigurationWatcher?
     @Published private(set) var lastContent: Data?
     private var editRevision = 0
     private let loadQueue = DispatchQueue(label: "dev.yasin.prelude.config", qos: .utility)
@@ -89,6 +96,7 @@ final class AppModel: ObservableObject {
     var onShowPreferences: (() -> Void)?
 
     init() {
+        UserDefaults.standard.register(defaults: [Self.expansionDelayKey: Self.defaultExpansionDelay])
         preview = CommandLine.arguments.contains("--preview")
         runner = preview ? nil : ActionRunner()
         if let index = CommandLine.arguments.firstIndex(of: "--config"), CommandLine.arguments.count > index + 1 {
@@ -116,10 +124,8 @@ final class AppModel: ObservableObject {
                 try FileManager.default.copyItem(at: bundled, to: configURL)
             }
         } catch { configError = error.localizedDescription }
+        configWatcher = ConfigurationWatcher(url: configURL) { [weak self] in self?.reload() }
         reload(force: true, synchronous: true)
-        reloadTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.reload() }
-        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, self.active, !self.completing else { return event }
             if event.type == .keyUp {
@@ -172,8 +178,8 @@ final class AppModel: ObservableObject {
         }
     }
     func reload(force: Bool = false, synchronous: Bool = false) {
-        guard !reading else { return }
-        if active { deferredReload = true; return }
+        // An event may arrive during navigation or while a previous read is in flight.
+        guard !active, !reading else { deferredReload = true; return }
         reading = true
         let url = configURL
         let previous = force || deferredReload ? nil : lastContent
@@ -196,10 +202,13 @@ final class AppModel: ObservableObject {
                 let (data, result) = load()
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    // A poll that started before an editor save may contain the old file.
+                    // A read that started before an editor save may contain the old file.
                     self.reading = false
-                    guard revision == self.editRevision else { return }
-                    self.accept(data: data, result: result)
+                    if self.deferredReload {
+                        self.reload()
+                    } else if revision == self.editRevision {
+                        self.accept(data: data, result: result)
+                    }
                 }
             }
         }
@@ -240,17 +249,47 @@ final class AppModel: ObservableObject {
     func toggle() { active && !completing ? dismiss() : activate() }
     func beginPresentation() { presentationID += 1 }
     func activate() {
+        expansionTask?.cancel()
+        let delay = max(0, UserDefaults.standard.integer(forKey: Self.expansionDelayKey))
         heldNavigationKeys.removeAll()
         navigationSessionID += 1
+        navigationDirection = nil
         navigator.reset(); path = []; toast = nil
-        active = true
-        overlays.show()
+        phase = delay == 0 ? .presented : .waiting(.milliseconds(delay))
+        restartExpansionDelay()
+        overlays.captureKeyboard()
+        if presented { overlays.reveal() }
+    }
+
+    // Only the visual reveal waits for a pause. Never reset the navigation path here.
+    private func restartExpansionDelay() {
+        guard case .waiting(let delay) = phase else { return }
+        expansionTask?.cancel()
+        let deadline = ContinuousClock.now + delay
+        expansionTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) }
+            catch { return }
+            guard !Task.isCancelled, let self, self.waitingForExpansion else { return }
+            self.expansionTask = nil
+            self.phase = .presented
+            self.overlays.reveal()
+        }
     }
     func dismiss() {
         guard active else { return }
-        active = false
+        let wasWaiting = waitingForExpansion
+        expansionTask?.cancel()
+        expansionTask = nil
+        phase = .idle
         heldNavigationKeys.removeAll()
-        overlays.hide()
+        if wasWaiting {
+            // No entrance means there will be no closing animation callback.
+            overlays.resetPresentation()
+            didFinishHiding()
+        } else {
+            overlays.hide()
+        }
+        if deferredReload { reload() }
     }
     private func handle(_ event: NSEvent) {
         let shortcutModifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -267,7 +306,7 @@ final class AppModel: ObservableObject {
                 return
             }
             navigator.back()
-            path = navigator.path
+            didNavigate()
             return
         }
         guard !event.isARepeat else { return }
@@ -282,13 +321,21 @@ final class AppModel: ObservableObject {
         guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1 else { return }
         press(key)
     }
+    private func didNavigate() {
+        if presented {
+            navigationDirection = navigator.path.count > path.count ? .forward : .back
+        }
+        path = navigator.path
+        restartExpansionDelay()
+    }
+
     func press(_ key: String) {
         guard let config, active, !completing else { return }
         switch navigator.press(key, config: config) {
         case .invalid:
             invalidCount += 1
         case .branch:
-            path = navigator.path
+            didNavigate()
         case .action(let binding):
             // Keep the parent menu in place until the overlay has closed.
             dismiss()
@@ -297,10 +344,6 @@ final class AppModel: ObservableObject {
     }
 
     func showToast(_ request: ToastRequest) {
-        guard interactionEffect != .invisible else {
-            pendingToast = nil
-            return
-        }
         // A notification must not take away an in-progress keyboard route.
         guard !active || completing else {
             pendingToast = request
@@ -309,7 +352,7 @@ final class AppModel: ObservableObject {
         pendingToast = nil
         heldNavigationKeys.removeAll()
         toast = request
-        active = true
+        phase = .presented
         overlays.showNotification()
         dismissCompletion(after: request.duration)
     }
@@ -370,8 +413,9 @@ final class AppModel: ObservableObject {
         alert.runModal()
     }
     func stop() {
+        expansionTask?.cancel()
         pendingToast = nil
-        reloadTimer?.invalidate()
+        configWatcher = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         if let externalClickMonitor { NSEvent.removeMonitor(externalClickMonitor) }
         if let colorObserver { NotificationCenter.default.removeObserver(colorObserver) }

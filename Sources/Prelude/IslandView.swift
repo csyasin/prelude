@@ -135,8 +135,9 @@ struct IslandView: View {
                 layoutSize = newSize
             }
         }
+        .onAppear { if model.presented { openIsland(size) } }
         .onChange(of: model.presentationID) { _, _ in
-            if model.active { openIsland(size) }
+            if model.presented { openIsland(size) }
             else { model.overlays.finishHiding(presentationID: model.presentationID) }
         }
         .onChange(of: model.active) { _, active in
@@ -186,14 +187,8 @@ struct IslandView: View {
         VStack(spacing: menuGap) {
             notchBand(menu)
             KeyOptionGrid(columns: menu.columns, icons: model.islandIcons)
-            // Keep the brand outside the route transition so it never fades between groups.
-            .frame(width: menu.width - 2 * IslandMenuLayout.sideInset, alignment: .top)
-            .id(model.path)
-            .transition(reduceMotion ? .identity : .asymmetric(
-                insertion: .opacity.combined(with: .offset(y: 3)).animation(.easeOut(duration: 0.115).delay(0.05)),
-                removal: .opacity.animation(.easeOut(duration: 0.055))
-            ))
-            .animation(reduceMotion || !expanded ? nil : .easeOut(duration: 0.14), value: model.path)
+                .frame(width: menu.width - 2 * IslandMenuLayout.sideInset, alignment: .top)
+                .modifier(MenuLevelTransition(model))
         }
     }
 
@@ -204,11 +199,9 @@ struct IslandView: View {
             MenuWordmark()
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             MenuBreadcrumbs(route: route)
-            .id(model.path)
-            .transition(.opacity)
-            .animation(reduceMotion || !expanded ? nil : .easeOut(duration: 0.12), value: model.path)
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: hasNotch ? .center : .trailing)
-            .clipped()
+                .modifier(MenuLevelTransition(model))
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: hasNotch ? .center : .trailing)
+                .clipped()
         }
         // Follow the animated shell width so neither side jumps ahead of the mask.
         .frame(width: layoutSize.width - 2 * IslandMenuLayout.sideInset, height: notchBandHeight)

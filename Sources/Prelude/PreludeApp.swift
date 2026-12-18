@@ -11,7 +11,7 @@ enum PreludeApp {
         if let index = CommandLine.arguments.firstIndex(of: "--check-config"), CommandLine.arguments.count > index + 1 {
             do {
                 let config = try Configuration.parse(String(contentsOfFile: CommandLine.arguments[index + 1], encoding: .utf8))
-                print("Valid: \(config.bindings.count) shell actions, \(config.map.items.count) nodes")
+                print("Valid: \(config.bindings.count) shell actions, \(config.nodesByPath.count) nodes")
                 exit(0)
             } catch {
                 FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))

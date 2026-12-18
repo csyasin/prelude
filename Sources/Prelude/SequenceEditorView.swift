@@ -76,18 +76,70 @@ struct SequenceEditorView: View {
                 }
             }
             .frame(height: 30)
-            Menu {
-                Button("新建指令", systemImage: "terminal") { editor.add() }
-                Button("新建分组", systemImage: "folder.badge.plus") { editor.add(group: true) }
-            } label: {
-                Label("添加", systemImage: "plus").font(.body.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 14).frame(height: 30)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
-            }
-            .menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize()
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .accessibilityHidden(true)
+                .overlay { AddMenu(editor: editor) }
+                .modifier(AddButtonGlass())
         }
         .buttonStyle(.plain)
+    }
+
+    // A borderless SwiftUI Menu only tracks clicks within its text line.
+    // Use a native pull-down sized to the glass circle, including its edges.
+    private struct AddMenu: NSViewRepresentable {
+        let editor: SequenceEditor
+
+        func makeNSView(context: Context) -> NSPopUpButton {
+            let button = NSPopUpButton(frame: .zero, pullsDown: true)
+            button.isBordered = false
+            (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+            button.setAccessibilityLabel("添加")
+            button.toolTip = "添加指令或分组"
+            button.addItem(withTitle: "") // A pull-down reserves the first item for its face.
+            for (title, isGroup) in [("新建指令", false), ("新建分组", true)] {
+                button.addItem(withTitle: title)
+                let icon = SequenceGlyph.defaultSymbol(isGroup: isGroup)
+                button.lastItem?.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+                #if compiler(>=6.4)
+                if #available(macOS 27.0, *) {
+                    button.lastItem?.preferredImageVisibility = .visible
+                }
+                #endif
+            }
+            button.target = context.coordinator
+            button.action = #selector(Coordinator.add(_:))
+            return button
+        }
+
+        func updateNSView(_ button: NSPopUpButton, context: Context) {
+            context.coordinator.editor = editor
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+            proposal.replacingUnspecifiedDimensions()
+        }
+
+        func makeCoordinator() -> Coordinator { Coordinator(editor: editor) }
+
+        @MainActor final class Coordinator: NSObject {
+            var editor: SequenceEditor
+            init(editor: SequenceEditor) { self.editor = editor }
+            @objc func add(_ button: NSPopUpButton) {
+                editor.add(group: button.indexOfSelectedItem == 2)
+            }
+        }
+    }
+
+    private struct AddButtonGlass: ViewModifier {
+        @ViewBuilder func body(content: Content) -> some View {
+            if #available(macOS 26.0, *) {
+                content.glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                content.background(.regularMaterial, in: Circle())
+            }
+        }
     }
 
     private func breadcrumb(_ title: String, depth: Int) -> some View {
@@ -117,6 +169,19 @@ struct SequenceEditorView: View {
                             .offset(y: displacement(index))
                             .zIndex(entry.id == drag?.id ? 1 : 0)
                             .id(entry.id)
+                    }
+                }
+                .background(alignment: .top) {
+                    // A dragged selection carries its own glass above the other rows.
+                    if let id = editor.selection, drag?.id != id,
+                       let index = editor.items.firstIndex(where: { $0.id == id }) {
+                        selectionCapsule
+                            .frame(height: rowHeight)
+                            .sequenceRowBlur(inset: inset)
+                            .offset(y: CGFloat(index) * rowHeight + displacement(index))
+                            .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: id)
+                            .id(editor.path)
+                            .allowsHitTesting(false)
                     }
                 }
                 .padding(inset)
@@ -203,15 +268,36 @@ struct SequenceEditorView: View {
             }
         }
         .frame(height: 46).padding(.horizontal, 9)
-        .background(selected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 12))
-        .background(drag?.id == entry.id ? Color(nsColor: .controlBackgroundColor) : .clear,
-                    in: RoundedRectangle(cornerRadius: 12))
+        .background {
+            if drag?.id == entry.id {
+                if selected {
+                    selectionCapsule
+                        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                } else {
+                    RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor))
+                }
+            }
+        }
         .contextMenu {
             if entry.isGroup {
                 Button("进入分组", systemImage: "folder") { editor.enter(entry) }
+                    .labelStyle(.titleAndIcon)
             }
             Button("删除", systemImage: "trash", role: .destructive) { deleting = entry }
+                .labelStyle(.titleAndIcon)
         }
+    }
+
+    private var selectionCapsule: some View {
+        Group {
+            if #available(macOS 26.0, *) {
+                Color.clear.glassEffect(.regular, in: Capsule())
+            } else {
+                Capsule().fill(.regularMaterial)
+                    .overlay(Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+            }
+        }
+        .frame(height: 42)
     }
 
     private var footer: some View {
@@ -248,9 +334,13 @@ struct SequenceGlyph: View {
     let resolver: IslandIcon.Resolver
     let size: CGFloat
 
+    static func defaultSymbol(isGroup: Bool) -> String {
+        isGroup ? "folder.fill" : "bolt.fill"
+    }
+
     var body: some View {
         let icon = resolver.resolve(symbol: item.symbol, script: item.isGroup ? nil : item.script)
-        ShortcutIcon(icon: icon ?? .symbol(item.isGroup ? "folder.fill" : "bolt.fill"),
+        ShortcutIcon(icon: icon ?? .symbol(Self.defaultSymbol(isGroup: item.isGroup)),
                      tint: item.iconTint(parentPath: parentPath), size: size)
             .accessibilityHidden(true)
     }
