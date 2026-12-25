@@ -5,6 +5,7 @@ import PreludeCore
 final class SequenceEditor: ObservableObject {
     @Published private var document: SequenceDocument?
     @Published private(set) var path: [UUID] = []
+    private(set) var navigationDirection: AppModel.NavigationDirection?
     @Published var selection: UUID?
     @Published private(set) var problem: String?
     @Published private(set) var dirty = false
@@ -47,6 +48,7 @@ final class SequenceEditor: ObservableObject {
         source = model.lastContent
         conflict = false
         dirty = false
+        navigationDirection = nil
         path = []
         selection = nil
         do {
@@ -58,7 +60,9 @@ final class SequenceEditor: ObservableObject {
                 guard let group = items.first(where: { $0.key == component && $0.isGroup }) else { break }
                 path.append(group.id)
             }
-            selection = items.first(where: { $0.key == key })?.id ?? items.first?.id
+            if path.count == location.count, let key {
+                selection = items.first { $0.key == key && !$0.isGroup }?.id
+            }
             problem = nil
         } catch {
             document = nil
@@ -68,17 +72,19 @@ final class SequenceEditor: ObservableObject {
 
     func enter(_ item: SequenceEntry) {
         guard item.isGroup else { return }
+        navigationDirection = .forward
         path.append(item.id)
-        selection = items.first?.id
+        selection = nil
     }
 
     func back(to depth: Int) {
         guard path.indices.contains(depth) else { return }
+        navigationDirection = .back
         selection = path[depth]
         path.removeSubrange(depth...)
     }
 
-    private func change(_ transform: (inout [SequenceEntry]) -> Void) {
+    private func change(at parent: [UUID]? = nil, _ transform: (inout [SequenceEntry]) -> Void) {
         guard document != nil else { return }
         func update(_ entries: inout [SequenceEntry], path: ArraySlice<UUID>) {
             if let id = path.first {
@@ -88,7 +94,7 @@ final class SequenceEditor: ObservableObject {
                 transform(&entries)
             }
         }
-        let route = path[...]
+        let route = (parent ?? path)[...]
         update(&document!.entries, path: route)
         dirty = true
         pending?.cancel()
@@ -111,23 +117,42 @@ final class SequenceEditor: ObservableObject {
         } catch { problem = error.localizedDescription }
     }
 
+    // The current breadcrumb is one level above the visible children.
+    private func parentPath(for item: SequenceEntry) -> [UUID] {
+        path.last == item.id ? Array(path.dropLast()) : path
+    }
+
+    private func entries(at parent: [UUID]) -> [SequenceEntry] {
+        parent.reduce(document?.entries ?? []) { items, id in
+            items.first { $0.id == id }?.children ?? []
+        }
+    }
+
+    func otherOwner(of key: String, for item: SequenceEntry) -> String? {
+        entries(at: parentPath(for: item)).first { $0.id != item.id && $0.key == key }?.displayName
+    }
+
     func binding(for item: SequenceEntry) -> SwiftUI.Binding<SequenceEntry> {
-        Binding(get: { self.items.first { $0.id == item.id } ?? item }, set: { value in
-            guard let index = self.items.firstIndex(where: { $0.id == item.id }) else { return }
-            self.change { $0[index] = value }
+        let parent = parentPath(for: item)
+        return Binding(get: { self.entries(at: parent).first { $0.id == item.id } ?? item }, set: { value in
+            guard let index = self.entries(at: parent).firstIndex(where: { $0.id == item.id }) else { return }
+            self.change(at: parent) { $0[index] = value }
         })
     }
 
-    func add(group: Bool = false) {
-        let entry = SequenceEntry(isGroup: group)
+    func add(_ entry: SequenceEntry) {
         change { $0.append(entry) }
-        selection = entry.id
+        if entry.isGroup { enter(entry) } else { selection = entry.id }
     }
 
     func delete(_ item: SequenceEntry) {
+        // A breadcrumb belongs to its parent. Only navigate after confirmation.
+        if path.last == item.id { back(to: path.count - 1) }
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         change { $0.remove(at: index) }
-        selection = items.indices.contains(index) ? items[index].id : items.last?.id
+        if selection == item.id {
+            selection = items.indices.contains(index) ? items[index].id : items.last?.id
+        }
     }
 
     func move(_ offsets: IndexSet, to destination: Int) {

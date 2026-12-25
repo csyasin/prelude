@@ -4,32 +4,32 @@ import XCTest
 final class IslandIconTests: XCTestCase {
     func testOptionalIconAndColorOnGroupsAndActions() throws {
         let config = try Configuration.parse("""
-        s System [gearshape.fill #12aBcD]
-            e Empty Trash [trash.fill] : echo '#FFCC00: text [test]'\u{20}\u{20}
+        s System [settings-01 #12aBcD]
+            e Empty Trash [delete-02] : echo '#FFCC00: text [test]'\u{20}\u{20}
             b Brightness [#fa0]
                 1 10% : true
-                2 20% [sun.min.fill #0Cf] : true
+                2 20% [sun-01 #0Cf] : true
             l Lock Screen [#FF5533] : true
         """)
         let system = try XCTUnwrap(config.nodesByPath[["s"]])
         XCTAssertEqual(system.label, "System")
-        XCTAssertEqual(system.iconName, "gearshape.fill")
+        XCTAssertEqual(system.iconName, "settings-01")
         XCTAssertEqual(system.colorHex, "12ABCD")
         let trash = try XCTUnwrap(config.nodesByPath[["s", "e"]])
         XCTAssertEqual(trash.binding?.label, "Empty Trash")
         XCTAssertEqual(trash.binding?.action, "echo '#FFCC00: text [test]'  ")
-        XCTAssertEqual(trash.iconName, "trash.fill")
+        XCTAssertEqual(trash.iconName, "delete-02")
         XCTAssertNil(trash.colorHex)
         XCTAssertEqual(config.nodesByPath[["s","b"]]?.colorHex, "FFAA00")
         XCTAssertEqual(config.nodesByPath[["s","l"]]?.colorHex, "FF5533")
         XCTAssertNil(config.nodesByPath[["s","l"]]?.iconName)
         XCTAssertNil(config.nodesByPath[["s","b","1"]]?.colorHex)
         XCTAssertEqual(config.nodesByPath[["s","b","2"]]?.colorHex, "00CCFF")
-        XCTAssertEqual(config.nodesByPath[["s","b","2"]]?.iconName, "sun.min.fill")
+        XCTAssertEqual(config.nodesByPath[["s","b","2"]]?.iconName, "sun-01")
     }
 
     func testInvalidMetadataReportsLine() {
-        for suffix in ["[]", "[#12]", "[#ff008g]", "[trash.fill red]", "[bolt #12345]", "[#fff #abc]"] {
+        for suffix in ["[]", "[#12]", "[#ff008g]", "[delete-02 red]", "[flash #12345]", "[#fff #abc]"] {
             XCTAssertThrowsError(try Configuration.parse("# test\na Action \(suffix) : true")) {
                 XCTAssertTrue($0.localizedDescription.contains("第 2 行"))
             }

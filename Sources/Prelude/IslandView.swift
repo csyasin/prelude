@@ -209,13 +209,13 @@ struct IslandView: View {
         .accessibilityLabel((["Prelude"] + model.routeLabels).joined(separator: "，"))
     }
 
-    private var toastIcon: (symbol: String, color: Color, label: String)? {
-        switch model.toast?.type {
-        case .success: return ("checkmark", .green, "成功")
-        case .error: return ("xmark", .red, "失败")
-        case .warning: return ("exclamationmark", .orange, "警告")
-        case .info: return ("info", .blue, "信息")
-        case nil: return nil
+    private var toastIcon: (name: String, color: Color, label: String)? {
+        guard let type = model.toast?.type else { return nil }
+        switch type {
+        case .success: return (type.iconName, .green, "成功")
+        case .error: return (type.iconName, .red, "失败")
+        case .warning: return (type.iconName, .orange, "警告")
+        case .info: return (type.iconName, .blue, "信息")
         }
     }
 
@@ -224,8 +224,7 @@ struct IslandView: View {
             if let icon = toastIcon {
                 ZStack {
                     Circle().fill(icon.color.opacity(0.13)).frame(width: 32, height: 32)
-                    Image(systemName: icon.symbol)
-                        .font(.system(size: 12, weight: .bold))
+                    HugeIcon(icon.name, size: 19)
                         .foregroundStyle(icon.color)
                 }
             }
@@ -243,8 +242,7 @@ struct IslandView: View {
 
     private func errorContent(_ error: String) -> some View {
         HStack(alignment: .top, spacing: 11) {
-            Image(systemName: "exclamationmark.circle")
-                .font(.system(size: 16, weight: .medium))
+            HugeIcon("alert-circle", size: 19)
                 .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 5) {
                 Text(model.config == nil ? "配置需要修正" : "新配置未生效")

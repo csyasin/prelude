@@ -56,6 +56,7 @@ rm -f \
     "$APP_DIR/Contents/Resources/PreludeMenuOrbit.png" \
     "$APP_DIR/Contents/Resources/PreludeMenuPanels.png"
 cp "$BIN_DIR/Prelude" "$APP_DIR/Contents/MacOS/Prelude"
+cp "$PROJECT_DIR/Sources/PreludeCore/Resources/hugeicons.json" "$APP_DIR/Contents/Resources/hugeicons.json"
 cp "$PROJECT_DIR/Sources/Prelude/Resources/preluderc" "$APP_DIR/Contents/Resources/preluderc"
 cp "$PROJECT_DIR/Sources/Prelude/Resources/PreludeMenuTemplate.png" "$APP_DIR/Contents/Resources/PreludeMenuTemplate.png"
 cp "$PROJECT_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"

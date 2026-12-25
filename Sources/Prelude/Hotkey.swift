@@ -20,6 +20,14 @@ struct Leader: Equatable {
         modifierKeys.filter { flags.contains($0.flag) }.map(\.name)
     }
 
+    static func modifierIcon(_ modifier: String) -> String {
+        switch modifier {
+        case "control": "chevron-up"
+        case "shift": "arrow-up-big"
+        default: modifier  // command and option use their key names.
+        }
+    }
+
     static let tabSymbol = "⇥"
 
     var keyDisplay: String {

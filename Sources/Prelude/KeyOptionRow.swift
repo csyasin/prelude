@@ -8,32 +8,33 @@ struct KeycapLabel: View {
     var body: some View {
         switch label {
         case SequenceKey.spaceSymbol:
-            symbol("space").accessibilityLabel("空格键")
+            keyIcon("space").accessibilityLabel("空格键")
         case Leader.tabSymbol:
-            symbol("arrow.right.to.line").accessibilityLabel("Tab 键")
+            keyIcon("arrow-right-to-line").accessibilityLabel("Tab 键")
         default:
             Text(label)
         }
     }
 
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name)
-            .resizable().scaledToFit()
-            .frame(width: compact ? 12 : 15, height: compact ? 10 : 12)
+    private func keyIcon(_ name: String) -> some View {
+        HugeIcon(name, size: compact ? 14 : 18)
     }
 }
 
 struct RoundedKeycap: ViewModifier {
     var highlighted = false
     var outlined = false
+    var square = false
+    static let height: CGFloat = 28
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let tint = highlighted ? Color.accentColor : Color.primary
         content
             .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 9)
-            .frame(minWidth: IslandMenuLayout.keyWidth, minHeight: 28)
+            .padding(.horizontal, square ? 0 : 9)
+            .frame(width: square ? Self.height : nil, height: square ? Self.height : nil)
+            .frame(minWidth: square ? nil : IslandMenuLayout.keyWidth, minHeight: Self.height)
             .background(tint.opacity(highlighted ? 0.15 : 0.09), in: shape)
             .overlay {
                 if outlined {
@@ -51,7 +52,7 @@ private struct KeyOptionRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ShortcutIcon(icon: icon ?? .symbol(node.binding == nil ? "folder.fill" : "bolt.fill"),
+            ShortcutIcon(icon: icon ?? .huge(node.binding == nil ? "folder-01" : "flash"),
                          tint: node.iconTint, size: IslandMenuLayout.iconSize)
                 .fixedSize().padding(.trailing, 10)
             Text(node.label)
@@ -100,15 +101,19 @@ struct MenuLevelTransition: ViewModifier {
         direction = model.navigationDirection
     }
 
+    static func transition(offset: CGFloat) -> AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: offset)).animation(.easeOut(duration: 0.15).delay(0.035)),
+            removal: .opacity.animation(.easeOut(duration: 0.065))
+        )
+    }
+
     func body(content: Content) -> some View {
         let animated = !reduceMotion && direction != nil
         let offset: CGFloat = direction == .forward ? 10 : -10
         content
             .id(path)
-            .transition(animated ? .asymmetric(
-                insertion: .opacity.combined(with: .offset(x: offset)).animation(.easeOut(duration: 0.15).delay(0.035)),
-                removal: .opacity.animation(.easeOut(duration: 0.065))
-            ) : .identity)
+            .transition(animated ? Self.transition(offset: offset) : .identity)
             .animation(animated ? .easeOut(duration: 0.18) : nil, value: path)
     }
 }
@@ -168,8 +173,7 @@ struct MenuBreadcrumbs: View {
     }
 
     private var routeSeparator: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: 10, weight: .semibold))
+        HugeIcon("chevron-right", size: 13)
             .foregroundStyle(Color.gray)
             .frame(width: BreadcrumbLayout.separatorWidth)
             .padding(.horizontal, BreadcrumbLayout.separatorSpacing)

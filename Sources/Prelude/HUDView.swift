@@ -38,8 +38,7 @@ struct HUDView: View {
             if model.completing {
                 HStack(spacing: 10) {
                     if let type = model.toast?.type {
-                        Image(systemName: type == .success ? "checkmark" : type == .error ? "xmark" : type == .warning ? "exclamationmark" : "info")
-                            .font(.system(size: 10, weight: .semibold))
+                        HugeIcon(type.iconName, size: 16)
                             .foregroundStyle(Color.accentColor)
                             .frame(width: 25, height: 25)
                     }

@@ -5,7 +5,7 @@ final class SequenceDocumentTests: XCTestCase {
     private let sample = """
     # header
     x 根指令 : printf "a: #b"
-    a 应用 [folder.fill #FA0]
+    a 应用 [folder-01 #FA0]
         s Safari : open https://example.org/a#section
         # group
         b 工具
@@ -67,7 +67,7 @@ final class SequenceDocumentTests: XCTestCase {
         document.entries[1].key = " "
         document.entries[1].name = "常用"
         let text = try document.serialized()
-        XCTAssertEqual(text.components(separatedBy: "<space> 常用 [folder.fill #FFAA00]").count, 2)
+        XCTAssertEqual(text.components(separatedBy: "<space> 常用 [folder-01 #FFAA00]").count, 2)
         let config = try Configuration.parse(text)
         XCTAssertEqual(config.nodesByPath[[" ", "b", "c", " "]]?.binding?.action, "echo \"$HOME\"")
         XCTAssertEqual(config.nodesByPath[[" ", "z"]]?.label, "最后")
@@ -79,7 +79,7 @@ final class SequenceDocumentTests: XCTestCase {
         document.entries[0].children.swapAt(0, 1)
         let text = try document.serialized()
         XCTAssertTrue(text.contains("# group\n    b"))
-        XCTAssertTrue(text.contains("a 应用 [folder.fill #FA0]"))
+        XCTAssertTrue(text.contains("a 应用 [folder-01 #FA0]"))
         XCTAssertTrue(text.hasSuffix("# end\n"))
         let config = try Configuration.parse(text)
         XCTAssertEqual(config.tree.map(\.key), ["a", "x", "g", "y"])
@@ -89,22 +89,23 @@ final class SequenceDocumentTests: XCTestCase {
         XCTAssertEqual(config.nodesByPath[["a","s"]]?.binding?.action, "open https://example.org/a#section")
     }
 
-    func testConvertingCommandPreservesActionUnderNewGroup() throws {
-        var draft = try SequenceDocument("a 应用 [terminal #FA0] : echo 'ok'\nb 根 : true")
-        let id = draft.entries[0].id
-        draft.entries[0].convertToGroup()
-        XCTAssertEqual(draft.entries[0].id, id)
-        XCTAssertNotEqual(draft.entries[0].children.first?.id, id)
+    func testDeletingNestedGroupRemovesOnlyItsSubtree() throws {
+        var draft = try SequenceDocument("a 应用\n    b 工具\n        c 子项 : echo child\n    d 同级 : echo sibling\nb 根 : true")
+        draft.entries[0].children.remove(at: 0)
         let parsed = try Configuration.parse(draft.serialized())
-        XCTAssertEqual(parsed.bindings.map(\.sequence), [["a","a"], ["b"]])
-        XCTAssertEqual(parsed.bindings.first?.action, "echo 'ok'")
-        XCTAssertEqual(parsed.nodesByPath[["a","a"]]?.iconName, "terminal")
+        XCTAssertNil(parsed.nodesByPath[["a", "b"]])
+        XCTAssertEqual(parsed.bindings.map(\.sequence), [["a", "d"], ["b"]])
+        XCTAssertEqual(parsed.bindings.map(\.action), ["echo sibling", "true"])
     }
 
     func testTabIndentSurvivesReorderingAndNewLevels() throws {
         var document = try SequenceDocument("a Apps\n\tc Chrome : open -a Chrome\n\tf Finder : open -a Finder\n")
         document.entries[0].children.swapAt(0, 1)
-        document.entries[0].children[1].convertToGroup()
+        var group = SequenceEntry(isGroup: true)
+        group.key = "c"
+        group.name = "Chrome"
+        group.children = [document.entries[0].children.remove(at: 1)]
+        document.entries[0].children.append(group)
         XCTAssertEqual(try document.serialized(),
                        "a Apps\n\tf Finder : open -a Finder\n\tc Chrome\n\t\tc Chrome : open -a Chrome\n")
         document.entries[0].name = "A: B"
@@ -119,7 +120,7 @@ final class SequenceDocumentTests: XCTestCase {
         var command = SequenceEntry()
         command.key = " "
         command.name = "打印"
-        command.symbol = "terminal.fill"
+        command.iconName = "computer-terminal-01"
         command.color = "0099FF"
         command.script = "  printf 'x: # @ [red]' | cat  "
         group.children = [command]
@@ -127,7 +128,7 @@ final class SequenceDocumentTests: XCTestCase {
         let serialized = try document.serialized()
         XCTAssertEqual(command.keyLabel, "␣")
         XCTAssertEqual(command.keyAccessibilityLabel, "空格键")
-        XCTAssertTrue(serialized.hasPrefix("# header\n. 工具\n    <space> 打印 [terminal.fill #0099FF]"))
+        XCTAssertTrue(serialized.hasPrefix("# header\n. 工具\n    <space> 打印 [computer-terminal-01 #0099FF]"))
         XCTAssertEqual(try Configuration.parse(serialized).bindings.first?.action, command.script)
         document = try SequenceDocument(serialized)
         document.entries.removeAll()

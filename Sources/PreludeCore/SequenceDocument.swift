@@ -4,7 +4,7 @@ public struct SequenceEntry: Identifiable, Equatable {
     public private(set) var id = UUID()
     public var key = ""
     public var name = ""
-    public var symbol = ""
+    public var iconName = ""
     public var color = ""
     public var script = ""
     public var isGroup: Bool
@@ -16,22 +16,13 @@ public struct SequenceEntry: Identifiable, Equatable {
         IconTint(path: parentPath + [key], colorHex: color.isEmpty ? nil : color)
     }
 
-    public mutating func convertToGroup() {
-        guard !isGroup else { return }
-        var child = self
-        child.id = UUID()
-        children = script.isEmpty ? [] : [child]
-        script = ""
-        isGroup = true
-    }
-
     public var keyLabel: String { key.isEmpty ? "?" : SequenceKey.display(key) }
     public var keyAccessibilityLabel: String { key.isEmpty ? "未设置" : SequenceKey.accessibilityLabel(key) }
     fileprivate var keyToken: String { SequenceKey.token(key) }
 
     fileprivate var declaration: String {
         var title = name.trimmingCharacters(in: .whitespaces)
-        let style = [symbol, color.isEmpty ? "" : "#" + color].filter { !$0.isEmpty }
+        let style = [iconName, color.isEmpty ? "" : "#" + color].filter { !$0.isEmpty }
         if !style.isEmpty { title += " [\(style.joined(separator: " "))]" }
         return "\(keyToken) \(title)" + (isGroup ? "" : " : " + script)
     }
@@ -70,7 +61,7 @@ public struct SequenceDocument {
             entry.key = node.key
             entry.name = node.label
             entry.script = node.binding?.action ?? ""
-            entry.symbol = node.iconName ?? ""
+            entry.iconName = node.iconName ?? ""
             entry.color = node.colorHex ?? ""
             if let index = locations[node.path] {
                 declarations.append(SourceLine(index: index, id: entry.id, declaration: entry.declaration))
@@ -94,7 +85,7 @@ public struct SequenceDocument {
                 guard SequenceKey.isValid(key) else { throw error("请输入单个按键，# 为保留符号。") }
                 guard keys.insert(key).inserted else { throw error("同级按键 \(item.keyToken) 已被占用。") }
                 guard !label.isEmpty else { throw error("请输入名称。") }
-                guard ![item.name, item.script, item.symbol, item.color].contains(where: { $0.contains(where: \.isNewline) }) else {
+                guard ![item.name, item.script, item.iconName, item.color].contains(where: { $0.contains(where: \.isNewline) }) else {
                     throw error("配置只支持单行文本，多个命令可用 && 连接。")
                 }
                 guard !label.contains(":") else { throw error("名称不能包含英文冒号。") }
@@ -114,7 +105,7 @@ public struct SequenceDocument {
             guard items.count == nodes.count else { throw ConfigError("按键层级不一致。") }
             for (item, node) in zip(items, nodes) {
                 guard item.key == node.key, item.name.trimmingCharacters(in: .whitespaces) == node.label,
-                      item.symbol == (node.iconName ?? ""), item.color.uppercased() == (node.colorHex ?? ""),
+                      item.iconName == (node.iconName ?? ""), item.color.uppercased() == (node.colorHex ?? ""),
                       (item.isGroup ? nil : item.script) == node.binding?.action else {
                     throw ConfigError("“\(item.name)”无法按原样保存，请检查名称末尾的方括号、图标和颜色。")
                 }

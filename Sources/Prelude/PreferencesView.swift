@@ -50,7 +50,7 @@ struct PreferencesView: View {
 
     @ViewBuilder private var tabs: some View {
         let control = HStack(spacing: tabSpacing) {
-            tab("通用", icon: "slider.horizontal.3", sequences: false)
+            tab("通用", icon: "filter-horizontal", sequences: false)
             tab("按键序列", icon: "command", sequences: true)
         }
         .background(alignment: .leading) {
@@ -74,7 +74,7 @@ struct PreferencesView: View {
             recorder.cancel()
             editingSequences = sequences
         } label: {
-            Label(label, systemImage: icon)
+            Label { Text(label) } icon: { HugeIcon(icon, size: 16) }
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: tabWidth, height: 30)
                 .foregroundStyle(selected ? .primary : .secondary)
@@ -95,11 +95,11 @@ struct PreferencesView: View {
                     shortcutControls
                 }
                 Divider().padding(.leading, 44)
-                settingsRow("展开延迟", icon: "timer", detail: "停止输入后展开当前层级，设为 0 立即展开") {
+                settingsRow("展开延迟", icon: "timer-01", detail: "停止输入后展开当前层级，设为 0 立即展开") {
                     ExpansionDelayControl()
                 }
                 Divider().padding(.leading, 44)
-                settingsRow("呼吸灯", icon: "light.beacon.max", detail: "激活时立即点亮屏幕边缘，不受展开延迟影响") {
+                settingsRow("呼吸灯", icon: "lightbulb", detail: "激活时立即点亮屏幕边缘，不受展开延迟影响") {
                     Toggle("显示呼吸灯", isOn: $edgeLightEnabled)
                         .labelsHidden().toggleStyle(.switch)
                         .accessibilityLabel("显示呼吸灯")
@@ -122,12 +122,12 @@ struct PreferencesView: View {
                     .accessibilityLabel("开机自启")
                 }
                 Divider().padding(.leading, 44)
-                settingsRow(updater.versionDescription, icon: "arrow.triangle.2.circlepath", detail: updateStatus) {
+                settingsRow(updater.versionDescription, icon: "refresh", detail: updateStatus) {
                     Button("检查更新…") { updater.checkForUpdates() }
                         .disabled(!updater.canCheckForUpdates)
                 }
                 Divider().padding(.leading, 44)
-                settingsRow("自动检查更新", icon: "clock", detail: "每天在后台检查，安装更新前会征求你的同意") {
+                settingsRow("自动检查更新", icon: "clock-01", detail: "每天在后台检查，安装更新前会征求你的同意") {
                     Toggle("自动检查更新", isOn: Binding(
                         get: { updater.automaticallyChecksForUpdates },
                         set: { updater.setAutomaticallyChecksForUpdates($0) }
@@ -157,13 +157,13 @@ struct PreferencesView: View {
     @ViewBuilder private var shortcutControls: some View {
         if recorder.isRecording {
             HStack(spacing: 6) {
-                ForEach(recorder.modifiers, id: \.self) { keycap(Image(systemName: $0)) }
+                ForEach(recorder.modifiers, id: \.self) { keycap(HugeIcon(Leader.modifierIcon($0), size: 16)) }
                 HStack(spacing: 6) {
                     if recorder.modifiers.isEmpty {
                         Circle().frame(width: 6, height: 6)
                         Text("录入中").font(.system(size: 12, weight: .medium))
                     } else {
-                        Image(systemName: "ellipsis")
+                        HugeIcon("more-horizontal")
                     }
                 }
                 .foregroundStyle(Color.accentColor)
@@ -174,7 +174,7 @@ struct PreferencesView: View {
                     RoundedRectangle(cornerRadius: 7)
                         .strokeBorder(Color.accentColor.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 24)
+                HugeIcon("cancel-circle").foregroundStyle(.secondary).frame(width: 24)
             }
             .contentShape(Rectangle())
             .onTapGesture { recorder.cancel() }
@@ -193,7 +193,7 @@ struct PreferencesView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    ForEach(model.activationHotkey.modifiers, id: \.self) { keycap(Image(systemName: $0)) }
+                    ForEach(model.activationHotkey.modifiers, id: \.self) { keycap(HugeIcon(Leader.modifierIcon($0), size: 16)) }
                     keycap(KeycapLabel(label: model.activationHotkey.keyDisplay))
                 }
                 .frame(height: 32)
@@ -209,7 +209,7 @@ struct PreferencesView: View {
                     do { try model.resetActivationHotkey() }
                     catch { errorTitle = "无法设置快捷键"; errorMessage = error.localizedDescription }
                 } label: {
-                    Image(systemName: "arrow.counterclockwise").frame(width: 24, height: 24)
+                    HugeIcon("undo-02").frame(width: 24, height: 24)
                 }
                 .buttonStyle(.plain)
                 .help("恢复默认快捷键")
@@ -249,8 +249,8 @@ struct PreferencesView: View {
             Spacer()
         }
     }
-    private func rowIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 18, weight: .regular))
+    private func rowIcon(_ name: String) -> some View {
+        HugeIcon(name, size: 20)
             .foregroundStyle(.secondary).frame(width: 30)
     }
 
@@ -272,9 +272,8 @@ struct PreferencesView: View {
                                     .font(.system(size: 11)).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: model.interactionEffect == effect ? "checkmark.circle.fill" : "circle")
+                            HugeIcon(model.interactionEffect == effect ? "checkmark-circle-02" : "circle", size: 20)
                                 .foregroundStyle(model.interactionEffect == effect ? Color.accentColor : Color.secondary.opacity(0.4))
-                                .font(.system(size: 18))
                         }
                     }
                     .padding(14)
@@ -291,8 +290,7 @@ struct PreferencesView: View {
     private var miniatureRows: some View {
         ForEach(0..<2) { index in
             HStack(spacing: 6) {
-                Image(systemName: index == 0 ? "folder.fill" : "bolt.fill")
-                    .font(.system(size: 7))
+                HugeIcon(index == 0 ? "folder-01" : "flash", size: 9)
                     .foregroundStyle(index == 0 ? Color.cyan : Color.orange)
                     .frame(width: 10, height: 10)
                 Capsule().fill(.white.opacity(0.55)).frame(width: 35, height: 3)
@@ -378,8 +376,7 @@ private struct ExpansionDelayControl: View {
             delay = value
             draft = String(value)
         } label: {
-            Image(systemName: increasing ? "plus" : "minus")
-                .font(.system(size: 11, weight: .semibold))
+            HugeIcon(increasing ? "plus" : "minus", size: 14)
                 .frame(width: 26, height: 26)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
         }

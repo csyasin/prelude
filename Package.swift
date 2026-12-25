@@ -23,7 +23,7 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0")
     ],
     targets: [
-        .target(name: "PreludeCore"),
+        .target(name: "PreludeCore", resources: [.copy("Resources/hugeicons.json")]),
         .executableTarget(name: "Prelude", dependencies: ["PreludeCore", .product(name: "Sparkle", package: "Sparkle")], resources: [
             .copy("Resources/preluderc"),
             .copy("Resources/PreludeMenuTemplate.png")

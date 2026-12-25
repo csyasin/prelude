@@ -1,5 +1,37 @@
 # Third-party notices
 
+## Hugeicons Free · Stroke Rounded
+
+https://github.com/hugeicons/hugeicons
+
+SVGs from https://github.com/iconify/icon-sets/blob/master/json/hugeicons.json
+(snapshot SHA-256 aa2701313428aafb7b5bbdd2717faa8da9855a032a62ade5d75301f186e4aefe).
+Prelude uses template colors and adjusts the standard stroke width to 1.8.
+
+MIT License
+
+Copyright (c) 2025 Hugeicons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Sparkle
+
 Prelude includes Sparkle 2.10.0 (https://github.com/sparkle-project/Sparkle).
 The following notices apply to Sparkle and its bundled components.
 
