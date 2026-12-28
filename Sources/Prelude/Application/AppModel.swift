@@ -14,6 +14,7 @@ final class AppModel {
     let navigation = NavigationSession()
     let runner: ActionRunner?
     private let monitor = NavigationMonitor()
+    private let activationSound: ActivationSound?
     private(set) var menu = MenuCatalog()
     private(set) var interactionEffect: InteractionEffect
     var islandMetrics = IslandScreenMetrics.fallback
@@ -25,6 +26,7 @@ final class AppModel {
     init(options: LaunchOptions) {
         files = ConfigurationStore(url: options.configURL)
         shortcuts = ShortcutSettings(preview: options.preview)
+        activationSound = options.preview ? nil : ActivationSound()
         runner = options.preview ? nil : ActionRunner()
         let defaults = UserDefaults.standard
         defaults.register(defaults: [Self.expansionDelayKey: Self.defaultExpansionDelay])
@@ -45,7 +47,7 @@ final class AppModel {
 
     func start() {
         shortcuts.start { [weak self] in
-            MainActor.assumeIsolated { self?.activate() }
+            MainActor.assumeIsolated { self?.activate(fromLeader: true) }
         }
         files.start()
         monitor.start(model: self)
@@ -69,12 +71,13 @@ final class AppModel {
         overlays.prepare()
     }
 
-    func activate() {
+    func activate(fromLeader: Bool = false) {
         guard !navigation.active else { return }
         shortcuts.suspend()
         files.pause()
         let delay = max(0, UserDefaults.standard.integer(forKey: Self.expansionDelayKey))
         navigation.begin(delay: .milliseconds(delay))
+        if fromLeader && shortcuts.activationSoundEnabled { activationSound?.play() }
         overlays.captureKeyboard()
     }
 

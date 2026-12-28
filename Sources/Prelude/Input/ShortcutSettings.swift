@@ -8,6 +8,7 @@ final class ShortcutSettings {
         static let key = "Prelude.activationHotkey.key"
         static let modifiers = "Prelude.activationHotkey.modifiers"
         static let continuous = "Prelude.continuousExecutionModifier"
+        static let activationSound = "Prelude.activationSoundEnabled"
     }
 
     private let defaults: UserDefaults
@@ -19,6 +20,9 @@ final class ShortcutSettings {
     var continuous: ShortcutModifier {
         didSet { defaults.set(continuous.rawValue, forKey: Key.continuous) }
     }
+    var activationSoundEnabled: Bool {
+        didSet { defaults.set(activationSoundEnabled, forKey: Key.activationSound) }
+    }
 
     init(defaults: UserDefaults = .standard, preview: Bool) {
         self.defaults = defaults
@@ -27,6 +31,7 @@ final class ShortcutSettings {
         leader = preferred ?? Leader()
         custom = preferred != nil
         continuous = defaults.string(forKey: Key.continuous).flatMap(ShortcutModifier.init(rawValue:)) ?? .control
+        activationSoundEnabled = defaults.object(forKey: Key.activationSound) as? Bool ?? true
     }
 
     private static func savedLeader(in defaults: UserDefaults) -> Leader? {

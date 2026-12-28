@@ -111,6 +111,12 @@ struct PreferencesView: View {
                         .labelsHidden().toggleStyle(.switch)
                         .accessibilityLabel("显示呼吸灯")
                 }
+                Divider().padding(.leading, 44)
+                settingsRow("激活音效", icon: "volume-high", detail: "使用快捷键唤起 Prelude 时播放提示音") {
+                    Toggle("激活音效", isOn: $shortcuts.activationSoundEnabled)
+                        .labelsHidden().toggleStyle(.switch)
+                        .accessibilityLabel("激活音效")
+                }
             }
             settingsCard("启动与更新") {
                 settingsRow("开机自启", icon: "power", detail: launchAtLogin.description) {

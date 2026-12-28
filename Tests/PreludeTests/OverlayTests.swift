@@ -101,24 +101,39 @@ final class OverlayTests: XCTestCase {
         XCTAssertGreaterThan(page.hudLayout(available: CGSize(width: 420, height: 600)).width, 160)
     }
 
+    func testLightPressureCompletesShortTapAndHoldsLongPress() {
+        var pressure = LightPressure()
+        XCTAssertEqual(pressure.value(at: 0), 0)
+        pressure.setPressed(true, at: 0)
+        pressure.setPressed(false, at: 0.02)
+        XCTAssertTrue(pressure.isChanging(at: 0.04))
+        XCTAssertEqual(pressure.value(at: 0.105), 1, accuracy: 0.001)
+        let halfway = pressure.value(at: 0.33)
+        XCTAssertTrue((0.01...0.99).contains(halfway))
+        pressure.setPressed(true, at: 0.33)
+        XCTAssertEqual(pressure.value(at: 0.33), halfway)
+        XCTAssertEqual(pressure.value(at: 4), 1)
+        XCTAssertFalse(pressure.isChanging(at: 4))
+        pressure.setPressed(false, at: 4)
+        XCTAssertTrue(pressure.isChanging(at: 4.2))
+        XCTAssertEqual(pressure.value(at: 4.7), 0)
+        XCTAssertFalse(pressure.isChanging(at: 4.7))
+    }
+
     @MainActor
-    func testEdgeLightReusesLayersAndHonorsReduceMotion() throws {
+    func testEdgeLightLimitsResolutionAndStopsWhenDetached() {
+        XCTAssertEqual(EdgeLightSurface.renderSize(for: CGSize(width: 3840, height: 2160)),
+                       CGSize(width: 1280, height: 720))
+        XCTAssertEqual(EdgeLightSurface.renderSize(for: CGSize(width: 900, height: 1440)),
+                       CGSize(width: 800, height: 1280))
         let view = EdgeLightSurface(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
         view.configure(active: true, reduceMotion: false, pressed: false)
-        let edges = try XCTUnwrap(view.layer?.sublayers)
-        XCTAssertEqual(edges.count, 4)
-        let glow = try XCTUnwrap(edges.first?.sublayers?.first)
-        XCTAssertNotNil(glow.animation(forKey: "flow"))
+        XCTAssertTrue(view.isPaused)
         view.configure(active: true, reduceMotion: false, pressed: true)
-        XCTAssertTrue(view.layer?.sublayers?.first === edges.first)
-        XCTAssertNotNil(glow.animation(forKey: "pressureBrightness"))
-        XCTAssertNotNil(edges.first?.animation(forKey: "pressure"))
+        XCTAssertEqual(view.preferredFramesPerSecond, 60)
         view.configure(active: true, reduceMotion: true, pressed: true)
-        let reduced = try XCTUnwrap(view.layer?.sublayers?.first?.sublayers?.first)
-        XCTAssertNil(reduced.animation(forKey: "flow"))
-        XCTAssertNil(reduced.animation(forKey: "breath"))
-        XCTAssertNil(reduced.animation(forKey: "pressureBrightness"))
+        XCTAssertTrue(view.isPaused)
         view.configure(active: false, reduceMotion: false, pressed: false)
-        XCTAssertTrue(view.layer?.sublayers?.isEmpty ?? true)
+        XCTAssertTrue(view.isPaused)
     }
 }

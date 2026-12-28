@@ -25,6 +25,8 @@ let package = Package(
     targets: [
         .target(name: "PreludeCore", resources: [.copy("Resources/hugeicons.json")]),
         .executableTarget(name: "Prelude", dependencies: ["PreludeCore", .product(name: "Sparkle", package: "Sparkle")], resources: [
+            .copy("Resources/Aurora.metal"),
+            .copy("Resources/Leader.wav"),
             .copy("Resources/preluderc"),
             .copy("Resources/PreludeMenuTemplate.png")
         ], linkerSettings: [.unsafeFlags(appLinkerFlags)]),

@@ -1,206 +1,156 @@
-import AppKit
+import MetalKit
 import SwiftUI
-import QuartzCore
 
-/// Core Animation moves soft radial lights without redrawing the SwiftUI tree.
 struct FlowingEdgeLight: NSViewRepresentable {
     var active: Bool
     var reduceMotion: Bool
     var pressed: Bool
 
     func makeNSView(context: Context) -> EdgeLightSurface { EdgeLightSurface() }
+
     func updateNSView(_ view: EdgeLightSurface, context: Context) {
         view.configure(active: active, reduceMotion: reduceMotion, pressed: pressed)
     }
+
+    static func dismantleNSView(_ view: EdgeLightSurface, coordinator: ()) {
+        view.configure(active: false, reduceMotion: false, pressed: false)
+    }
 }
 
-final class EdgeLightSurface: NSView {
+/// Short taps finish their attack. A held key sustains it until release.
+struct LightPressure {
+    private let attack = 0.105
+    private let decay = 0.52
+    private var start = -Double.infinity
+    private var release = -Double.infinity
+    private var initial: Float = 0
+
+    mutating func setPressed(_ pressed: Bool, at now: TimeInterval) {
+        if pressed {
+            initial = value(at: now)
+            start = now
+            release = .infinity
+        } else {
+            release = max(now, start + attack)
+        }
+    }
+
+    func isChanging(at now: TimeInterval) -> Bool {
+        now < start + attack || (now >= release && now < release + decay)
+    }
+
+    func value(at now: TimeInterval) -> Float {
+        func smooth(_ t: Double) -> Float {
+            let x = Float(min(1, max(0, t)))
+            return x * x * (3 - 2 * x)
+        }
+        if now < release {
+            return initial + (1 - initial) * smooth((now - start) / attack)
+        }
+        guard now < release + decay else { return 0 }
+        return pow(1 - smooth((now - release) / decay), 1.8)
+    }
+}
+
+final class EdgeLightSurface: MTKView {
     override var isOpaque: Bool { false }
+    private var renderer: AuroraRenderer?
     private var active = false
     private var reduced = false
-    private var renderedSize = CGSize.zero
     private var pressed = false
-    private var resolvedAccent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
-    private var glowColors: [(layer: CAGradientLayer, resting: [CGColor], pressed: [CGColor])] = []
-    private var edgeLayers: [(layer: CALayer, horizontal: Bool)] = []
+    private var pressure = LightPressure()
+    private var start: TimeInterval = 0
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.masksToBounds = true
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshAccent(_:)),
-                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
+    init(frame: NSRect = .zero) {
+        super.init(frame: frame, device: nil)
+        isPaused = true
+        autoResizeDrawable = false
+        preferredFramesPerSecond = 30
+        layer?.isOpaque = false
+        colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        Task { [weak self] in
+            do {
+                let renderer = try await AuroraRenderer.shared.value
+                guard let self else { return }
+                self.renderer = renderer
+                self.device = renderer.queue.device
+                self.updateRendering()
+            } catch {
+                NSLog("Prelude edge light unavailable: %@", String(describing: error))
+            }
+        }
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    @objc private func refreshAccent(_ notification: Notification) {
-        let color = NSColor.controlAccentColor.usingColorSpace(.sRGB)
-        guard resolvedAccent != color else { return }
-        resolvedAccent = color
-        if active { rebuild() }
-    }
+    required init(coder: NSCoder) { super.init(coder: coder) }
 
     func configure(active: Bool, reduceMotion: Bool, pressed: Bool) {
-        let needsRebuild = self.active != active || reduced != reduceMotion
-        let changedPress = self.pressed != pressed
+        let now = CACurrentMediaTime()
+        let changed = self.active != active || reduced != reduceMotion
+        if changed {
+            pressure = LightPressure()
+            start = now
+            preferredFramesPerSecond = 30
+            self.pressed = false
+        }
+        if active && !reduceMotion && self.pressed != pressed {
+            pressure.setPressed(pressed, at: now)
+            preferredFramesPerSecond = 60
+        }
         self.active = active
-        reduced = reduceMotion
+        self.reduced = reduceMotion
         self.pressed = pressed
-        if needsRebuild {
-            rebuild()
-        } else if active, !reduced, changedPress {
-            updatePressure(animated: true)
-        }
+        if changed { updateRendering() }
     }
 
-    private func updatePressure(animated: Bool) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-
-        // Scale only perpendicular to each edge. The existing drifting lights
-        // and slow breathing continue independently inside these containers.
-        let target = pressed && !reduced ? 1.45 : 1.0
-        for (edge, horizontal) in edgeLayers {
-            let key = horizontal ? "transform.scale.y" : "transform.scale.x"
-            let current = animated ? (edge.presentation()?.value(forKeyPath: key) as? NSNumber)?.doubleValue
-                ?? (edge.value(forKeyPath: key) as? NSNumber)?.doubleValue ?? 1 : target
-            edge.setValue(target, forKeyPath: key)
-            edge.removeAnimation(forKey: "pressure")
-            if animated {
-                edge.add(pressureAnimation(keyPath: key, from: current, to: target), forKey: "pressure")
-            }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            center.addObserver(self, selector: #selector(visibilityChanged(_:)),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
         }
-        for glow in glowColors {
-            let colors = pressed && !reduced ? glow.pressed : glow.resting
-            let current = animated ? glow.layer.presentation()?.colors ?? glow.layer.colors ?? glow.resting : colors
-            glow.layer.colors = colors
-            glow.layer.removeAnimation(forKey: "pressureBrightness")
-            if animated {
-                glow.layer.add(pressureAnimation(keyPath: "colors", from: current, to: colors), forKey: "pressureBrightness")
-            }
-        }
+        updateRendering()
     }
 
-    private func pressureAnimation(keyPath: String, from: Any, to: Any) -> CASpringAnimation {
-        let spring = CASpringAnimation(keyPath: keyPath)
-        spring.fromValue = from
-        spring.toValue = to
-        spring.mass = 1
-        spring.stiffness = pressed ? 420 : 230
-        // The same critically damped rhythm drives thickness and brightness.
-        spring.damping = 2 * sqrt(spring.stiffness)
-        spring.initialVelocity = 0
-        spring.duration = spring.settlingDuration
-        return spring
+    @objc private func visibilityChanged(_ notification: Notification) {
+        updateRendering()
     }
 
     override func layout() {
         super.layout()
-        if renderedSize != bounds.size { rebuild() }
+        updateRendering()
     }
 
-    private func rebuild() {
-        guard let layer else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        layer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        edgeLayers.removeAll(keepingCapacity: true)
-        glowColors.removeAll(keepingCapacity: true)
-        renderedSize = bounds.size
-        guard active, bounds.width > 0, bounds.height > 0 else { return }
-        let colors = [resolvedAccent ?? NSColor.controlAccentColor,
-                      NSColor(srgbRed: 0.24, green: 0.62, blue: 1, alpha: 1),
-                      NSColor(srgbRed: 0.73, green: 0.39, blue: 0.96, alpha: 1)]
+    // The soft gradients don't need a full Retina backing store.
+    static func renderSize(for size: CGSize) -> CGSize {
+        let scale = min(1, 1280 / max(1, size.width, size.height))
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    }
+
+    private func updateRendering() {
+        guard active, renderer != nil, window?.isVisible == true, !bounds.isEmpty else {
+            isPaused = true
+            return
+        }
+        let size = Self.renderSize(for: bounds.size)
+        if drawableSize != size { drawableSize = size }
+        isPaused = reduced
+        if reduced { draw() }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard active, let renderer, let buffer = renderer.queue.makeCommandBuffer(),
+              let drawable = currentDrawable else { return }
         let now = CACurrentMediaTime()
-        for edge in 0..<4 {
-            let horizontal = edge < 2
-            let container = CALayer()
-            container.bounds = bounds
-            let anchor = horizontal
-                ? CGPoint(x: 0.5, y: edge == 0 ? 0 : 1)
-                : CGPoint(x: edge == 2 ? 0 : 1, y: 0.5)
-            container.anchorPoint = anchor
-            container.position = CGPoint(x: bounds.width * anchor.x, y: bounds.height * anchor.y)
-            layer.addSublayer(container)
-            edgeLayers.append((container, horizontal))
-            let length = horizontal ? bounds.width : bounds.height
-            let lightCount = Int.random(in: 3...5)
-            for _ in 0..<lightCount {
-                addGlow(to: container, edge: edge, length: length, palette: colors, now: now)
-            }
+        let hit = reduced ? 0 : pressure.value(at: now)
+        if preferredFramesPerSecond != 30 && !pressure.isChanging(at: now) {
+            preferredFramesPerSecond = 30
         }
-        if pressed && !reduced { updatePressure(animated: false) }
-    }
-
-    private func addGlow(to container: CALayer, edge: Int, length: CGFloat, palette: [NSColor], now: CFTimeInterval) {
-        let horizontal = edge < 2
-        let span = max(300, length * CGFloat.random(in: 0.35...0.85))
-        let depth = CGFloat.random(in: 140...240)
-        let glow = CAGradientLayer()
-        glow.type = .radial
-        glow.startPoint = CGPoint(x: 0.5, y: 0.5)
-        glow.endPoint = CGPoint(x: 1, y: 1)
-        guard let base = palette.randomElement()?.usingColorSpace(.deviceRGB) else { return }
-        let color = NSColor(hue: base.hueComponent,
-                            saturation: min(1, base.saturationComponent * 1.25 + 0.12),
-                            brightness: base.brightnessComponent * CGFloat.random(in: 0.85...0.96), alpha: 1)
-        let alphas: [CGFloat] = [0.96, 0.48, 0.12, 0.0]
-        let resting = alphas.map { color.withAlphaComponent($0).cgColor }
-        // A small luminance lift preserves the existing opacity envelope.
-        let brighter = NSColor(srgbRed: min(1, color.redComponent * 1.10),
-                               green: min(1, color.greenComponent * 1.10),
-                               blue: min(1, color.blueComponent * 1.10), alpha: 1)
-        let highlighted = alphas.map { brighter.withAlphaComponent($0).cgColor }
-        glow.colors = resting
-        glowColors.append((glow, resting, highlighted))
-        glow.locations = [0, 0.28, 0.62, 1]
-        glow.bounds = CGRect(x: 0, y: 0, width: horizontal ? span : depth,
-                             height: horizontal ? depth : span)
-        let inset = CGFloat.random(in: 12...36)
-        let fixed: CGFloat = edge == 0 || edge == 2 ? -inset : (horizontal ? bounds.height : bounds.width) + inset
-        let along = CGFloat.random(in: 0...length)
-        glow.position = horizontal ? CGPoint(x: along, y: fixed) : CGPoint(x: fixed, y: along)
-        glow.opacity = Float.random(in: 0.7...0.95)
-        container.addSublayer(glow)
-        if !reduced { animate(glow, horizontal: horizontal, span: span, length: length, now: now) }
-    }
-
-    private func animate(_ glow: CAGradientLayer, horizontal: Bool, span: CGFloat,
-                         length: CGFloat, now: CFTimeInterval) {
-        // Each light crosses the edge at its own phase. It fades before
-        // wrapping, so neither the color nor position jumps at the seam.
-        let travel = CABasicAnimation(keyPath: horizontal ? "position.x" : "position.y")
-        travel.fromValue = -span * 0.45
-        travel.toValue = length + span * 0.45
-        if Bool.random() {
-            swap(&travel.fromValue, &travel.toValue)
-        }
-        let envelope = CAKeyframeAnimation(keyPath: "opacity")
-        envelope.values = [0, Double.random(in: 0.72...1), Double.random(in: 0.55...0.95), 0]
-        envelope.keyTimes = [0, 0.2, 0.8, 1]
-        envelope.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
-        let flow = CAAnimationGroup()
-        flow.duration = Double.random(in: 11...23)
-        travel.duration = flow.duration
-        envelope.duration = flow.duration
-        flow.animations = [travel, envelope]
-        flow.repeatCount = .infinity
-        flow.beginTime = now - flow.duration * Double.random(in: 0...1)
-        glow.add(flow, forKey: "flow")
-
-        let breath = CABasicAnimation(keyPath: horizontal ? "transform.scale.y" : "transform.scale.x")
-        breath.fromValue = Double.random(in: 0.6...0.85)
-        breath.toValue = Double.random(in: 1.15...1.6)
-        breath.duration = Double.random(in: 2...4.8)
-        breath.autoreverses = true
-        breath.repeatCount = .infinity
-        breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        breath.beginTime = now - Double.random(in: 0...8)
-        glow.add(breath, forKey: "breath")
+        let time = reduced ? 1.1 : 1.1 + now - start
+        renderer.encode(into: buffer, target: drawable.texture, time: Float(time), pressure: hit)
+        buffer.present(drawable)
+        buffer.commit()
     }
 }
