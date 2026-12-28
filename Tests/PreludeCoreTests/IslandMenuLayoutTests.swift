@@ -35,7 +35,7 @@ final class IslandMenuLayoutTests: XCTestCase {
     func testSpaceKeycapUsesTheSameWidthAsLetters() throws {
         let space = try Configuration.parse("<space> Clipboard History : true").tree
         let letter = try Configuration.parse("c Clipboard History : true").tree
-        XCTAssertEqual(IslandMenuLayout.preferredColumnWidth(space), IslandMenuLayout.preferredColumnWidth(letter))
+        XCTAssertEqual(MenuGrid.preferredColumnWidth(space), MenuGrid.preferredColumnWidth(letter))
     }
 
     func testSymmetricWingsFitRouteAndKeepLastGroupWhenCapped() {

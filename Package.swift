@@ -28,6 +28,7 @@ let package = Package(
             .copy("Resources/preluderc"),
             .copy("Resources/PreludeMenuTemplate.png")
         ], linkerSettings: [.unsafeFlags(appLinkerFlags)]),
-        .testTarget(name: "PreludeCoreTests", dependencies: ["PreludeCore"])
+        .testTarget(name: "PreludeCoreTests", dependencies: ["PreludeCore"]),
+        .testTarget(name: "PreludeTests", dependencies: ["Prelude", "PreludeCore"])
     ]
 )

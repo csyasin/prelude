@@ -14,6 +14,7 @@ public enum ApplicationTarget: Hashable {
 
     public init?(script: String) {
         let command = script.trimmingCharacters(in: .whitespaces)
+        guard command.hasPrefix("open") || command.hasPrefix("/usr/bin/open") else { return nil }
         guard let match = Self.launch.firstMatch(in: command, range: NSRange(command.startIndex..., in: command)) else { return nil }
         func field(_ index: Int) -> String? {
             Range(match.range(at: index), in: command).map { String(command[$0]) }

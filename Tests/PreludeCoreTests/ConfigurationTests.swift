@@ -2,6 +2,58 @@ import XCTest
 @testable import PreludeCore
 
 final class ConfigurationTests: XCTestCase {
+    func testContinuousExecutionKeepsTheCurrentGroupOnlyForActions() throws {
+        let config = try Configuration.parse("""
+        w 窗口
+            r 调整大小
+                = 放大 : true
+                - 缩小 : true
+            c 居中 : true
+        """)
+        var nav = Navigator()
+        XCTAssertEqual(nav.press("w", config: config, keepLevelOnAction: true), .branch)
+        XCTAssertEqual(nav.press("r", config: config, keepLevelOnAction: true), .branch)
+
+        for key in ["=", "=", "-"] {
+            let binding = config.bindings[key == "=" ? 0 : 1]
+            XCTAssertEqual(nav.press(key, config: config, keepLevelOnAction: true), .action(binding))
+            XCTAssertEqual(nav.path, ["w", "r"])
+        }
+        XCTAssertEqual(nav.press("x", config: config, keepLevelOnAction: true), .invalid)
+        XCTAssertEqual(nav.path, ["w", "r"])
+        nav.back()
+        XCTAssertEqual(nav.path, ["w"])
+        XCTAssertEqual(nav.press("c", config: config), .action(config.bindings[2]))
+        XCTAssertEqual(nav.path, ["w", "c"])
+    }
+
+    func testContinuousExecutionAtRootDoesNotLatch() throws {
+        let config = try Configuration.parse("<space> Root : true\nx Other : true")
+        var nav = Navigator()
+        XCTAssertEqual(nav.press(" ", config: config, keepLevelOnAction: true), .action(config.bindings[0]))
+        XCTAssertTrue(nav.path.isEmpty)
+        XCTAssertEqual(nav.press("x", config: config), .action(config.bindings[1]))
+        XCTAssertEqual(nav.path, ["x"])
+    }
+
+    func testContinuousSpaceResolvesAtTheCurrentLevel() throws {
+        let config = try Configuration.parse("""
+        <space> Top : echo top
+        s System
+            <space> Volume
+                <space> Full : echo full
+                h Half : echo half
+        """)
+        var nav = Navigator()
+        XCTAssertEqual(nav.press("s", config: config), .branch)
+        XCTAssertEqual(nav.press(" ", config: config, keepLevelOnAction: true), .branch)
+        for _ in 0..<3 {
+            XCTAssertEqual(nav.press(" ", config: config, keepLevelOnAction: true), .action(config.bindings[1]))
+            XCTAssertEqual(nav.path, ["s", " "])
+        }
+        XCTAssertEqual(nav.press("h", config: config), .action(config.bindings[2]))
+    }
+
     func testSpaceActionsAndGroups() throws {
         let root = try Configuration.parse("<space> action : printf '<space>'")
         var nav = Navigator()

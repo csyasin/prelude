@@ -1,51 +1,42 @@
-import AppKit
+import Foundation
 
 public struct IslandMenuLayout {
-    public let columns: [[KeyNode]]
+    public let grid: MenuGrid
+    public var columns: [[KeyNode]] { grid.columns }
     public let width: CGFloat
-    public var rowCount: Int { columns.first?.count ?? 0 }
+    public var rowCount: Int { grid.rowCount }
     public let centerGap: CGFloat
     public let sideWidth: CGFloat
     public let breadcrumbs: BreadcrumbLayout
 
     public static let sideInset: CGFloat = 34
-    public static let columnGap: CGFloat = 36
-    public static let rowHeight: CGFloat = 46
-    public static let iconSize: CGFloat = 34
-    public static let labelSize: CGFloat = 15
-    public static let keyWidth: CGFloat = 30
+    public static let menuGap: CGFloat = 4
+    public static let bottomInset: CGFloat = sideInset - 14 - (MenuGrid.rowHeight - MenuGrid.iconSize) / 2
 
-    static func preferredColumnWidth(_ options: [KeyNode]) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: Self.labelSize, weight: .medium)
-        return options.reduce(CGFloat.zero) { result, node in
-            let label = (node.label as NSString).size(withAttributes: [.font: font]).width
-            // Icon, 10pt label gap, optional group count, and 14pt before the key.
-            let controls = Self.iconSize + 10 + (node.binding == nil ? 34 : 0) + 14 + Self.keyWidth
-            return max(result, ceil(label) + controls)
-        }
+    private static func minimumColumns(for count: Int) -> Int { count > 6 ? 2 : 1 }
+
+    public static func preferredRowsHeight(for count: Int) -> CGFloat {
+        let columns = minimumColumns(for: count)
+        return CGFloat((count + columns - 1) / columns) * MenuGrid.rowHeight
     }
 
-    public init(options: [KeyNode], notchWidth: CGFloat, maximumWidth: CGFloat, route: [String] = []) {
-        if options.count > 6 {
-            let split = (options.count + 1) / 2
-            columns = [Array(options.prefix(split)), Array(options.dropFirst(split))]
-        } else {
-            columns = [options]
-        }
-
-        let longest = Self.preferredColumnWidth(options)
-        let single = columns.count == 1
-        let columnWidth = max(single ? 240 : 150, longest)
-        let rowsWidth = 2 * Self.sideInset + (single ? columnWidth : 2 * columnWidth + Self.columnGap)
+    public init(options: [KeyNode], notchWidth: CGFloat, maximumWidth: CGFloat, route: [String] = [],
+                availableRowsHeight: CGFloat = .greatestFiniteMagnitude) {
+        grid = MenuGrid(options: options, minimumColumns: Self.minimumColumns(for: options.count),
+                        available: CGSize(width: maximumWidth - 2 * Self.sideInset, height: availableRowsHeight))
+        let minimum = grid.columns.count <= 1 ? 240 : MenuGrid.minimumColumnWidth
+        let columnWidth = max(minimum, MenuGrid.preferredColumnWidth(options))
+        let rowsWidth = 2 * Self.sideInset + grid.preferredWidth(column: columnWidth)
 
         // Keep equal space on either side even at the root. The extra clearance
         // protects the text during the 5pt invalid-key shake.
         centerGap = notchWidth + 20
-        let side = max(64, BreadcrumbLayout.measuredWidth(route))
+        let path = BreadcrumbLayout.Measurement(route)
+        let side = max(64, path.width)
         let bandWidth = centerGap + 2 * (Self.sideInset + side)
         let rounded = ceil(max(rowsWidth, bandWidth) / 8) * 8
         width = max(notchWidth, min(rounded, maximumWidth))
         sideWidth = max(0, (width - centerGap) / 2 - Self.sideInset)
-        breadcrumbs = BreadcrumbLayout.fit(labels: route, availableWidth: sideWidth)
+        breadcrumbs = path.fit(availableWidth: sideWidth)
     }
 }
